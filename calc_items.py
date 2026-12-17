@@ -28,7 +28,7 @@ def calc_22_items(d):
     add(3, "PCC bed in foundation CC (1:4:8) 40mm HBG metal", 1, round(ocl + ew_cL, 2), tw, pdp, pcc, "m³")
 
     rr_foot = (ocl + ce(f1w)) * f1w * f1d + (ocl + ce(f2w)) * f2w * f2d
-    add(4, "RR Masonry in CM (1:6) foundation footings (steps)", 2, round(ocl, 2), f"{f1w}/{f2w}", round(f1d + f2d, 2), rr_foot, "m³")
+    add(4, "RR Masonry in CM (1:6) foundation footings", 2, round(ocl, 2), f"{f1w}/{f2w}", round(f1d + f2d, 2), rr_foot, "m³")
 
     pl_bw = (ocl * ot + ce(ot) * ct) * ph + 0.18
     add(5, "Brick masonry in CM (1:6) basement / plinth wall", 1, round(ocl + ce(ot), 2), ot, ph, pl_bw, "m³")
@@ -38,10 +38,10 @@ def calc_22_items(d):
 
     below_gl = max(0.0, ed - pdp - f1d - f2d) * (ocl * ot + ce(ot) * ct)
     refill = max(0.0, ew - pcc - rr_foot - below_gl)
-    add(7, "Refilling foundation trenches with excavated earth", 1, "-", "-", "-", refill, "m³")
+    add(7, "Refilling foundation trenches with earth", 1, "-", "-", "-", refill, "m³")
 
-    ldL, lwL, lvL = round(dw + 0.3, 2), round(ww + 0.3, 2), round(vw + 0.3, 2)
-    op_a = nd * dw * dh + nw * ww * wh + nv * vw * vh
-    ded_lin = (nd * ldL + nw * lwL + nv * lvL) * ot * ld
-    sup_bw = max(0.0, (ocl * ot + cl * ct) * sh
+    v = dict(ew=ew, sand_fill=sand_fill, pcc=pcc, rr_foot=rr_foot, pl_bw=pl_bw, dpc=dpc,
+             fa=fa, bL=bL, bB=bB, ocl=ocl, cl=cl, ot=ot, ct=ct, nd=nd, dw=dw, dh=dh,
+             nw=nw, ww=ww, wh=wh, nv=nv, vw=vw, vh=vh, sh=sh, sd=sd, pt=pt, prh=prh, ld=ld, sw=sw)
+    return calc_part2(rows, add, v)
     
