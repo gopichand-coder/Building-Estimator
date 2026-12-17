@@ -5,7 +5,7 @@ from view3d import build_3d_figure
 
 st.set_page_config(page_title="AI Plan & C/S Estimator", layout="wide")
 st.title("🏗️ AI Plan & C/S Building Estimator")
-st.caption("Upload Plan & C/S → Tap AI Extract → Get Textbook Estimate, Materials, Cost, Time & 360° 3D View.")
+st.caption("Upload Plan & C/S → Tap AI Extract → Get Exact Textbook Estimate, Materials, Cost & Time.")
 
 DEFAULTS = {
     "outer_cl": 31.40, "n_cross": 2, "cross_len": 10.80, "outer_t": 0.30, "cross_t": 0.30,
@@ -19,36 +19,12 @@ DEFAULTS = {
     "lintel_d": 0.15, "sunshade_w": 0.0, "sand_fill_d": 0.45,
     "has_verandah": False, "ver_open_len": 0.0, "n_pillars": 0, "pillar_w": 0.30,
 }
-
-FIG_213 = {
-    "outer_cl": 20.20, "n_cross": 1, "cross_len": 4.20, "outer_t": 0.30, "cross_t": 0.30,
-    "bldg_L": 5.90, "bldg_B": 4.80, "floor_area": 12.60,
-    "n_doors": 2, "door_w": 1.0, "door_h": 2.1,
-    "n_windows": 4, "win_w": 1.2, "win_h": 1.2, "n_vents": 0,
-    "trench_w": 1.00, "exc_depth": 1.00, "pcc_d": 0.30,
-    "f1_w": 0.80, "f1_d": 0.15, "s2_w": 0.70, "s2_d": 0.15, "s3_w": 0.60, "s3_d": 0.15,
-    "f2_w": 0.40, "plinth_h": 0.80,
-    "super_h": 3.00, "slab_d": 0.12, "parapet_t": 0.10, "parapet_h": 0.90,
-    "lintel_d": 0.15, "sunshade_w": 0.0, "sand_fill_d": 0.45,
-    "has_verandah": True, "ver_open_len": 6.20, "n_pillars": 3, "pillar_w": 0.30,
-}
-
 for k, v in DEFAULTS.items():
     if k not in st.session_state:
         st.session_state[k] = v
 
-# Quick demo presets for tech fest stage
-p1, p2 = st.columns(2)
-if p1.button("📘 Load Fig. 2.13 (Room + Verandah)", use_container_width=True):
-    for k, v in FIG_213.items():
-        st.session_state[k] = v
-    st.session_state["ai_notes"] = "Loaded exact textbook Fig. 2.13 dimensions!"
-    st.rerun()
-if p2.button("📗 Load Fig. 2.17 (1BHK)", use_container_width=True):
-    for k, v in DEFAULTS.items():
-        st.session_state[k] = v
-    st.session_state["ai_notes"] = "Loaded exact textbook Fig. 2.17 dimensions!"
-    st.rerun()
+if "view_3d_mode" not in st.session_state:
+    st.session_state["view_3d_mode"] = None
 
 st.subheader("1. Upload Plan & Cross-Section (C/S)")
 u1, u2 = st.columns(2)
@@ -88,11 +64,11 @@ if st.button("✨ Auto-Extract Dimensions from Drawings (AI)", use_container_wid
                 st.error(f"Could not extract: {e}")
 
 if st.session_state.get("ai_notes"):
-    st.success(f"✅ {st.session_state['ai_notes']}")
+    st.success(f"✅ AI Read: {st.session_state['ai_notes']}")
 
 st.subheader("2. Verify Extracted Dimensions")
 d = {}
-with st.expander("📐 Floor Plan Dimensions", expanded=False):
+with st.expander("📐 Floor Plan Dimensions", expanded=True):
     c1, c2 = st.columns(2)
     d["outer_cl"] = c1.number_input("Outer Wall Centreline (m)", min_value=0.0, step=0.1, key="outer_cl")
     d["n_cross"] = c2.number_input("No. of Cross/Partition Walls", min_value=0, step=1, key="n_cross")
@@ -127,7 +103,7 @@ with st.expander("📏 Cross-Section (C/S) Dimensions", expanded=False):
     d["sunshade_w"] = c1.number_input("Sunshade Width (m)", min_value=0.0, step=0.05, key="sunshade_w")
     d["sand_fill_d"] = c2.number_input("Sand Fill Depth (m)", min_value=0.0, step=0.05, key="sand_fill_d")
 
-with st.expander("🪜 3-Step Footing & Open Verandah", expanded=False):
+with st.expander("🪜 3-Step Footing & Open Verandah (Auto-Filled by AI)", expanded=False):
     c1, c2 = st.columns(2)
     d["s2_w"] = c1.number_input("2nd Footing Step Width (m)", min_value=0.0, step=0.05, key="s2_w")
     d["s2_d"] = c2.number_input("2nd Footing Step Depth (m)", min_value=0.0, step=0.05, key="s2_d")
@@ -163,20 +139,29 @@ k3, k4 = st.columns(2)
 k3.metric("Cement Required", f"{s['cement']} bags")
 k4.metric("Est. Build Time", f"{s['days']} days")
 
-t1, t2, t3, t4, t5 = st.tabs(["🏠 3D View (360°)", "📋 Textbook Estimate", "🧱 Materials", "💰 Cost (₹)", "⏱️ Time Schedule"])
+t1, t2, t3, t4 = st.tabs(["📋 Textbook Estimate", "🧱 Materials", "💰 Cost (₹)", "⏱️ Time Schedule"])
 with t1:
-    mode = st.radio("View Mode", ["Outside 360°", "Inside 360° Cutaway"], horizontal=True)
-    st.plotly_chart(build_3d_figure(d, mode), use_container_width=True)
-with t2:
     st.dataframe(meas_df, use_container_width=True, hide_index=True)
     st.download_button("Download Estimate (CSV)", meas_df.to_csv(index=False).encode(), "textbook_estimate.csv", "text/csv")
-with t3:
+with t2:
     st.dataframe(mat_df, use_container_width=True, hide_index=True)
     st.download_button("Download Materials (CSV)", mat_df.to_csv(index=False).encode(), "materials.csv", "text/csv")
-with t4:
+with t3:
     st.dataframe(cost_df, use_container_width=True, hide_index=True)
     st.download_button("Download Cost Abstract (CSV)", cost_df.to_csv(index=False).encode(), "cost_abstract.csv", "text/csv")
-with t5:
+with t4:
     st.dataframe(time_df, use_container_width=True, hide_index=True)
     st.download_button("Download Time Schedule (CSV)", time_df.to_csv(index=False).encode(), "time_schedule.csv", "text/csv")
+
+st.subheader("4. 3D Building View (Optional)")
+b1, b2, b3 = st.columns(3)
+if b1.button("🏡 Outside 360°", use_container_width=True):
+    st.session_state["view_3d_mode"] = "Outside 360°"
+if b2.button("🔍 Inside 360°", use_container_width=True):
+    st.session_state["view_3d_mode"] = "Inside 360° Cutaway"
+if b3.button("✖ Hide 3D View", use_container_width=True):
+    st.session_state["view_3d_mode"] = None
+
+if st.session_state["view_3d_mode"]:
+    st.plotly_chart(build_3d_figure(d, st.session_state["view_3d_mode"]), use_container_width=True)
     
