@@ -1,9 +1,19 @@
+import os
 import streamlit as st
 from calc import run_estimation
 from ai_reader import extract_dimensions
 
-st.set_page_config(page_title="AI Plan & C/S Estimator", layout="wide")
-st.title("🏗️ AI Plan & C/S Building Estimator")
+logo_path = "logo.jpg" if os.path.exists("logo.jpg") else ("logo.png" if os.path.exists("logo.png") else None)
+st.set_page_config(page_title="Building Estimator", page_icon=logo_path or "🏗️", layout="wide")
+
+if logo_path:
+    h1, h2 = st.columns([1, 5])
+    with h1:
+        st.image(logo_path, width=75)
+    with h2:
+        st.title("Building Estimator")
+else:
+    st.title("Building Estimator")
 
 DEFAULTS = {
     "outer_cl": 31.40, "n_cross": 2, "cross_len": 10.80, "outer_t": 0.30, "cross_t": 0.30,
