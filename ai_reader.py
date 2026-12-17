@@ -7,22 +7,24 @@ from google import genai
 from google.genai import types
 
 PROMPT = """You are a senior Civil Engineer and Quantity Surveyor (Indian IS 1200 Centre Line Method).
-Inspect the uploaded Floor Plan and/or Cross-Section (C/S) diagram carefully.
-Read the ACTUAL dimensions printed on these drawings and convert mm/cm/ft to METERS:
-- List every enclosed room (e.g., Room 4.2x3.0) and sum their areas for floor_area.
-- Compute overall outer length (bldg_L), outer breadth (bldg_B) including any verandah, and outer_cl = 2*((bldg_L - outer_t) + (bldg_B - outer_t)).
-- Count n_cross (number of internal cross/partition walls, including wall between room and verandah) and sum their clear spans between outer walls for cross_len.
-- From the Cross-Section (C/S), read:
-  - trench_w (PCC width), pcc_d (PCC depth)
-  - 1st footing (bottom-most above PCC): f1_w, f1_d
-  - 2nd footing step (if stepped, else 0): s2_w, s2_d
-  - 3rd footing step (if stepped, else 0): s3_w, s3_d
-  - exc_depth = total excavation depth from ground level to bottom of PCC
-  - f2_w & plinth_h (basement/plinth wall width & height)
-  - super_h (floor-to-ceiling height), slab_d (RCC slab thickness)
-  - parapet_t & parapet_h (0 if no parapet shown), lintel_d, sunshade_w, sand_fill_d
-- If there is an open verandah with pillars: set has_verandah=true, ver_open_len (open sides length along centreline), n_pillars (count of brick pillars), pillar_w (pillar size in meters). Otherwise false and 0.
-- Count total doors (n_doors), windows (n_windows), ventilators (n_vents) and read their widths/heights.
+Inspect the uploaded Floor Plan and/or Cross-Section (C/S) diagram VERY CAREFULLY.
+RULES FOR EXACT ACCURACY:
+1. Read ONLY the actual printed numbers on the drawings. Convert mm/cm/ft to METERS (e.g., 300 mm = 0.30, 150 mm = 0.15, 1000 mm = 1.00).
+2. List every enclosed room and add their areas for floor_area. (Do NOT include an open verandah in enclosed room area unless labeled as a room.)
+3. Overall outer length (bldg_L) and breadth (bldg_B) = sum of room clear spans + all wall thicknesses + verandah width (if any).
+4. outer_cl = 2 * ((bldg_L - outer_t) + (bldg_B - outer_t)). Double check this math!
+5. n_cross = number of internal cross/partition walls (including wall between room and verandah). cross_len = sum of their CLEAR spans between inner faces of outer walls.
+6. From Cross-Section (C/S):
+   - trench_w = PCC width, pcc_d = PCC depth
+   - 1st footing (bottom-most above PCC): f1_w, f1_d
+   - 2nd footing step (if stepped, else 0): s2_w, s2_d
+   - 3rd footing step (if stepped, else 0): s3_w, s3_d
+   - exc_depth = TOTAL excavation depth from Ground Level (GL) to bottom of PCC.
+   - f2_w, plinth_h = basement/plinth wall width & height.
+   - super_h = floor-to-ceiling height, slab_d = RCC slab thickness.
+   - parapet_t, parapet_h (0 if none shown), lintel_d, sunshade_w, sand_fill_d.
+7. If open verandah with pillars: has_verandah=true, ver_open_len (open sides length along centreline), n_pillars, pillar_w. Otherwise false and 0.
+8. Count ALL doors (n_doors), windows (n_windows), ventilators (n_vents) visible in the Plan.
 
 Return ONLY valid JSON with these exact keys:
 {
@@ -38,6 +40,29 @@ Return ONLY valid JSON with these exact keys:
   "has_verandah": <bool>, "ver_open_len": <float>, "n_pillars": <int>, "pillar_w": <float>,
   "notes": "Exact rooms, wall thickness, footing steps, and verandah read from this drawing"
 }"""
+
+
+def _validate_and_fix(data):
+    ot = max(0.1, float(data.get("outer_t") or 0.30))
+    bL = float(data.get("bldg_L") or 0.0)
+    bB = float(data.get("bldg_B") or 0.0)
+    if bL > ot and bB > ot:
+        calc_cl = round(2.0 * ((bL - ot) + (bB - ot)), 2)
+        raw_cl = float(data.get("outer_cl") or 0.0)
+        if raw_cl <= 0 or abs(raw_cl - calc_cl) > 0.5:
+            data["outer_cl"] = calc_cl
+
+    min_exc = round(
+        float(data.get("pcc_d") or 0.0)
+        + float(data.get("f1_d") or 0.0)
+        + float(data.get("s2_d") or 0.0)
+        + float(data.get("s3_d") or 0.0),
+        2,
+    )
+    raw_exc = float(data.get("exc_depth") or 0.0)
+    if min_exc > 0 and raw_exc < min_exc:
+        data["exc_depth"] = min_exc
+    return data
 
 
 def extract_dimensions(api_key, plan_file, cs_file):
@@ -58,14 +83,14 @@ def extract_dimensions(api_key, plan_file, cs_file):
                 contents=contents,
                 config=types.GenerateContentConfig(
                     response_mime_type="application/json",
-                    temperature=0.1,
+                    temperature=0.0,
                 ),
             )
             text = (resp.text or "").strip()
             match = re.search(r"\{.*\}", text, re.S)
             if not match:
                 raise ValueError("Could not read JSON from AI response.")
-            return json.loads(match.group(0))
+            return _validate_and_fix(json.loads(match.group(0)))
         except Exception as e:
             last_err = e
             if attempt < 2:
