@@ -4,18 +4,17 @@ from ai_reader import extract_dimensions
 
 st.set_page_config(page_title="AI Plan & C/S Estimator", layout="wide")
 st.title("🏗️ AI Plan & C/S Building Estimator")
-st.caption("Upload Plan & C/S → Tap AI Extract → Get 22-Item Estimate, Materials, Cost & Time.")
+st.caption("Upload Plan & C/S → Tap AI Extract → Get Exact 22-Item Estimate, Materials, Cost & Time.")
 
 DEFAULTS = {
-    "outer_cl": 31.6, "cross_len": 6.0, "outer_t": 0.30, "cross_t": 0.20,
-    "bldg_L": 9.8, "bldg_B": 6.6, "floor_area": 54.0,
-    "n_doors": 2, "door_w": 1.0, "door_h": 2.0,
-    "n_windows": 4, "win_w": 1.5, "win_h": 1.0, "n_vents": 2,
-    "trench_w": 0.80, "exc_depth": 0.90, "pcc_d": 0.10,
-    "f1_w": 0.60, "f1_d": 0.15, "f2_w": 0.45, "f2_d": 0.15,
-    "plinth_h": 0.60, "super_h": 3.00, "slab_d": 0.125,
-    "parapet_t": 0.20, "parapet_h": 0.90, "lintel_d": 0.15,
-    "sunshade_w": 0.60, "sand_fill_d": 0.15,
+    "outer_cl": 31.40, "n_cross": 2, "cross_len": 10.80, "outer_t": 0.30, "cross_t": 0.30,
+    "bldg_L": 8.90, "bldg_B": 7.40, "floor_area": 53.20,
+    "n_doors": 4, "door_w": 1.0, "door_h": 2.0,
+    "n_windows": 6, "win_w": 1.0, "win_h": 1.25, "n_vents": 0,
+    "trench_w": 1.00, "exc_depth": 0.90, "pcc_d": 0.30,
+    "f1_w": 0.60, "f1_d": 0.60, "f2_w": 0.45, "plinth_h": 0.45,
+    "super_h": 3.00, "slab_d": 0.12, "parapet_t": 0.0, "parapet_h": 0.0,
+    "lintel_d": 0.15, "sunshade_w": 0.0, "sand_fill_d": 0.45,
 }
 for k, v in DEFAULTS.items():
     if k not in st.session_state:
@@ -51,7 +50,7 @@ if st.button("✨ Auto-Extract Dimensions from Drawings (AI)", use_container_wid
                             st.session_state[k] = max(0, int(round(float(ext[k]))))
                         else:
                             st.session_state[k] = max(0.0, float(ext[k]))
-                st.session_state["ai_notes"] = ext.get("notes", "Dimensions updated from your drawings!")
+                st.session_state["ai_notes"] = ext.get("notes", "Dimensions extracted!")
                 st.rerun()
             except Exception as e:
                 st.error(f"Could not extract: {e}")
@@ -64,37 +63,37 @@ d = {}
 with st.expander("📐 Floor Plan Dimensions", expanded=True):
     c1, c2 = st.columns(2)
     d["outer_cl"] = c1.number_input("Outer Wall Centreline (m)", min_value=0.0, step=0.1, key="outer_cl")
-    d["cross_len"] = c2.number_input("Cross Wall Length (m)", min_value=0.0, step=0.1, key="cross_len")
-    d["outer_t"] = c1.number_input("Outer Wall Thickness (m)", min_value=0.0, step=0.05, key="outer_t")
-    d["cross_t"] = c2.number_input("Cross Wall Thickness (m)", min_value=0.0, step=0.05, key="cross_t")
-    d["bldg_L"] = c1.number_input("Building Outer Length (m)", min_value=0.0, step=0.1, key="bldg_L")
-    d["bldg_B"] = c2.number_input("Building Outer Breadth (m)", min_value=0.0, step=0.1, key="bldg_B")
-    d["floor_area"] = c1.number_input("Internal Floor Area (m²)", min_value=0.0, step=1.0, key="floor_area")
-    d["n_doors"] = c2.number_input("No. of Doors", min_value=0, step=1, key="n_doors")
-    d["door_w"] = c1.number_input("Door Width (m)", min_value=0.0, step=0.1, key="door_w")
-    d["door_h"] = c2.number_input("Door Height (m)", min_value=0.0, step=0.1, key="door_h")
-    d["n_windows"] = c1.number_input("No. of Windows", min_value=0, step=1, key="n_windows")
-    d["win_w"] = c2.number_input("Window Width (m)", min_value=0.0, step=0.1, key="win_w")
-    d["win_h"] = c1.number_input("Window Height (m)", min_value=0.0, step=0.1, key="win_h")
-    d["n_vents"] = c2.number_input("No. of Ventilators", min_value=0, step=1, key="n_vents")
+    d["n_cross"] = c2.number_input("No. of Cross/Partition Walls", min_value=0, step=1, key="n_cross")
+    d["cross_len"] = c1.number_input("Total Cross Walls Clear Length (m)", min_value=0.0, step=0.1, key="cross_len")
+    d["outer_t"] = c2.number_input("Outer Wall Thickness (m)", min_value=0.0, step=0.05, key="outer_t")
+    d["cross_t"] = c1.number_input("Cross Wall Thickness (m)", min_value=0.0, step=0.05, key="cross_t")
+    d["bldg_L"] = c2.number_input("Building Outer Length (m)", min_value=0.0, step=0.1, key="bldg_L")
+    d["bldg_B"] = c1.number_input("Building Outer Breadth (m)", min_value=0.0, step=0.1, key="bldg_B")
+    d["floor_area"] = c2.number_input("Internal Floor Area (m²)", min_value=0.0, step=0.5, key="floor_area")
+    d["n_doors"] = c1.number_input("No. of Doors", min_value=0, step=1, key="n_doors")
+    d["door_w"] = c2.number_input("Door Width (m)", min_value=0.0, step=0.1, key="door_w")
+    d["door_h"] = c1.number_input("Door Height (m)", min_value=0.0, step=0.1, key="door_h")
+    d["n_windows"] = c2.number_input("No. of Windows", min_value=0, step=1, key="n_windows")
+    d["win_w"] = c1.number_input("Window Width (m)", min_value=0.0, step=0.1, key="win_w")
+    d["win_h"] = c2.number_input("Window Height (m)", min_value=0.0, step=0.05, key="win_h")
+    d["n_vents"] = c1.number_input("No. of Ventilators", min_value=0, step=1, key="n_vents")
 
 with st.expander("📏 Cross-Section (C/S) Dimensions", expanded=False):
     c1, c2 = st.columns(2)
     d["trench_w"] = c1.number_input("Trench / PCC Width (m)", min_value=0.0, step=0.05, key="trench_w")
     d["exc_depth"] = c2.number_input("Excavation Depth (m)", min_value=0.0, step=0.05, key="exc_depth")
     d["pcc_d"] = c1.number_input("PCC Bed Depth (m)", min_value=0.0, step=0.05, key="pcc_d")
-    d["f1_w"] = c2.number_input("1st Footing Width (m)", min_value=0.0, step=0.05, key="f1_w")
-    d["f1_d"] = c1.number_input("1st Footing Depth (m)", min_value=0.0, step=0.05, key="f1_d")
-    d["f2_w"] = c2.number_input("2nd Footing Width (m)", min_value=0.0, step=0.05, key="f2_w")
-    d["f2_d"] = c1.number_input("2nd Footing Depth (m)", min_value=0.0, step=0.05, key="f2_d")
-    d["plinth_h"] = c2.number_input("Plinth Wall Height (m)", min_value=0.0, step=0.05, key="plinth_h")
-    d["super_h"] = c1.number_input("Superstructure Height (m)", min_value=0.0, step=0.1, key="super_h")
-    d["slab_d"] = c2.number_input("RCC Slab Thickness (m)", min_value=0.0, step=0.01, key="slab_d")
-    d["parapet_t"] = c1.number_input("Parapet Thickness (m)", min_value=0.0, step=0.05, key="parapet_t")
-    d["parapet_h"] = c2.number_input("Parapet Height (m)", min_value=0.0, step=0.05, key="parapet_h")
-    d["lintel_d"] = c1.number_input("Lintel Depth (m)", min_value=0.0, step=0.05, key="lintel_d")
-    d["sunshade_w"] = c2.number_input("Sunshade Width (m)", min_value=0.0, step=0.05, key="sunshade_w")
-    d["sand_fill_d"] = c1.number_input("Sand Fill Depth (m)", min_value=0.0, step=0.05, key="sand_fill_d")
+    d["f1_w"] = c2.number_input("RR / 1st Footing Width (m)", min_value=0.0, step=0.05, key="f1_w")
+    d["f1_d"] = c1.number_input("RR / 1st Footing Depth (m)", min_value=0.0, step=0.05, key="f1_d")
+    d["f2_w"] = c2.number_input("Plinth / Basement Width (m)", min_value=0.0, step=0.05, key="f2_w")
+    d["plinth_h"] = c1.number_input("Plinth / Basement Height (m)", min_value=0.0, step=0.05, key="plinth_h")
+    d["super_h"] = c2.number_input("Superstructure Height (m)", min_value=0.0, step=0.1, key="super_h")
+    d["slab_d"] = c1.number_input("RCC Slab Thickness (m)", min_value=0.0, step=0.01, key="slab_d")
+    d["parapet_t"] = c2.number_input("Parapet Thickness (m)", min_value=0.0, step=0.05, key="parapet_t")
+    d["parapet_h"] = c1.number_input("Parapet Height (m)", min_value=0.0, step=0.05, key="parapet_h")
+    d["lintel_d"] = c2.number_input("Lintel Depth (m)", min_value=0.0, step=0.05, key="lintel_d")
+    d["sunshade_w"] = c1.number_input("Sunshade Width (m)", min_value=0.0, step=0.05, key="sunshade_w")
+    d["sand_fill_d"] = c2.number_input("Sand Fill Depth (m)", min_value=0.0, step=0.05, key="sand_fill_d")
 
 with st.expander("💰 Rates (₹) & Provisions (%)", expanded=False):
     c1, c2 = st.columns(2)
@@ -107,7 +106,7 @@ with st.expander("💰 Rates (₹) & Provisions (%)", expanded=False):
     d["labor_pct"] = c1.number_input("Labor (%)", value=30.0, step=1.0)
     d["water_pct"] = c2.number_input("Water Supply (%)", value=12.5, step=0.5)
     d["elec_pct"] = c1.number_input("Electrification (%)", value=7.0, step=0.5)
-    d["contractor_pct"] = c2.number_input("Contractor Margin (%)", value=10.0, step=0.5)
+    d["contractor_pct"] = c2.number_input("Contractor Margin (%)", value=15.0, step=0.5)
 
 if st.button("Generate 22-Item Estimate, Cost & Time Schedule", type="primary", use_container_width=True):
     meas_df, mat_df, cost_df, time_df, s = run_estimation(d)
@@ -132,4 +131,3 @@ if st.button("Generate 22-Item Estimate, Cost & Time Schedule", type="primary", 
     with t4:
         st.dataframe(time_df, use_container_width=True, hide_index=True)
         st.download_button("Download Time Schedule (CSV)", time_df.to_csv(index=False).encode(), "time_schedule.csv", "text/csv")
-    
