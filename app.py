@@ -5,7 +5,6 @@ from view3d import build_3d_figure
 
 st.set_page_config(page_title="AI Plan & C/S Estimator", layout="wide")
 st.title("🏗️ AI Plan & C/S Building Estimator")
-st.caption("Upload Plan & C/S → Tap AI Extract → Get Exact Textbook Estimate, Materials, Cost & Time.")
 
 DEFAULTS = {
     "outer_cl": 31.40, "n_cross": 2, "cross_len": 10.80, "outer_t": 0.30, "cross_t": 0.30,
