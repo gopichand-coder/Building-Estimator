@@ -9,13 +9,20 @@ from google.genai import types
 PROMPT = """You are a senior Civil Engineer and Quantity Surveyor (Indian IS 1200 Centre Line Method).
 Inspect the uploaded Floor Plan and/or Cross-Section (C/S) diagram carefully.
 Read the ACTUAL dimensions printed on these drawings and convert mm/cm/ft to METERS:
-- List every room (e.g., Kitchen 2.5x4.0, Bed 4.0x4.0, Hall 6.8x4.0) and sum their areas for floor_area.
-- Compute overall outer length (bldg_L), outer breadth (bldg_B), and outer_cl = 2*((bldg_L - outer_t) + (bldg_B - outer_t)).
-- Count n_cross (number of internal cross/partition walls) and sum their clear spans for cross_len.
-- From the Cross-Section (C/S), read trench_w (PCC width), pcc_d (PCC depth), f1_w & f1_d (RR/1st footing below GL),
-  exc_depth (pcc_d + f1_d below GL), f2_w & plinth_h (basement/plinth wall above GL), super_h (ceiling height),
-  slab_d (RCC slab thickness), parapet_t & parapet_h (0 if no parapet shown).
-- Count total doors (n_doors), windows (n_windows), ventilators (n_vents).
+- List every enclosed room (e.g., Room 4.2x3.0) and sum their areas for floor_area.
+- Compute overall outer length (bldg_L), outer breadth (bldg_B) including any verandah, and outer_cl = 2*((bldg_L - outer_t) + (bldg_B - outer_t)).
+- Count n_cross (number of internal cross/partition walls, including wall between room and verandah) and sum their clear spans between outer walls for cross_len.
+- From the Cross-Section (C/S), read:
+  - trench_w (PCC width), pcc_d (PCC depth)
+  - 1st footing (bottom-most above PCC): f1_w, f1_d
+  - 2nd footing step (if stepped, else 0): s2_w, s2_d
+  - 3rd footing step (if stepped, else 0): s3_w, s3_d
+  - exc_depth = total excavation depth from ground level to bottom of PCC
+  - f2_w & plinth_h (basement/plinth wall width & height)
+  - super_h (floor-to-ceiling height), slab_d (RCC slab thickness)
+  - parapet_t & parapet_h (0 if no parapet shown), lintel_d, sunshade_w, sand_fill_d
+- If there is an open verandah with pillars: set has_verandah=true, ver_open_len (open sides length along centreline), n_pillars (count of brick pillars), pillar_w (pillar size in meters). Otherwise false and 0.
+- Count total doors (n_doors), windows (n_windows), ventilators (n_vents) and read their widths/heights.
 
 Return ONLY valid JSON with these exact keys:
 {
@@ -24,10 +31,12 @@ Return ONLY valid JSON with these exact keys:
   "floor_area": <float>, "n_doors": <int>, "door_w": <float>, "door_h": <float>,
   "n_windows": <int>, "win_w": <float>, "win_h": <float>, "n_vents": <int>,
   "trench_w": <float>, "exc_depth": <float>, "pcc_d": <float>,
-  "f1_w": <float>, "f1_d": <float>, "f2_w": <float>, "plinth_h": <float>,
+  "f1_w": <float>, "f1_d": <float>, "s2_w": <float>, "s2_d": <float>,
+  "s3_w": <float>, "s3_d": <float>, "f2_w": <float>, "plinth_h": <float>,
   "super_h": <float>, "slab_d": <float>, "parapet_t": <float>, "parapet_h": <float>,
   "lintel_d": <float>, "sunshade_w": <float>, "sand_fill_d": <float>,
-  "notes": "Exact rooms, wall thickness, and C/S footing sizes read from this drawing"
+  "has_verandah": <bool>, "ver_open_len": <float>, "n_pillars": <int>, "pillar_w": <float>,
+  "notes": "Exact rooms, wall thickness, footing steps, and verandah read from this drawing"
 }"""
 
 
