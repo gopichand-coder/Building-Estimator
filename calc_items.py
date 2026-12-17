@@ -93,9 +93,9 @@ def calc_22_items(d):
     p_wood = op_a * 2.25
     add(22, "Painting / Varnishing on woodwork & steelwork", nd + nw + nv, "-", "-", "-", p_wood, "m²")
 
-    v = dict(ew=ew, sand_fill=sand_fill, pcc=pcc, rr_foot=rr_foot, pl_bw=pl_bw, dpc=dpc,
+        v = dict(ew=ew, sand_fill=sand_fill, pcc=pcc, rr_foot=rr_foot, pl_bw=pl_bw, dpc=dpc,
              sup_bw=sup_bw, rcc=rcc, steel_kg=steel_kg, fw=fw, par_bw=par_bw, wood_m3=wood_m3,
              fa=fa, skirt=skirt, ceil_pl=ceil_pl, int_pl=int_pl, ext_pl=ext_pl, weath=weath,
              pw=pw, p_wood=p_wood, op_a=op_a, bL=bL, bB=bB)
     return pd.DataFrame(rows), v
-  
+
