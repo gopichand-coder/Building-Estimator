@@ -1,7 +1,6 @@
 import streamlit as st
 from calc import run_estimation
 from ai_reader import extract_dimensions
-from view3d import build_3d_figure
 
 st.set_page_config(page_title="AI Plan & C/S Estimator", layout="wide")
 st.title("🏗️ AI Plan & C/S Building Estimator")
@@ -21,9 +20,6 @@ DEFAULTS = {
 for k, v in DEFAULTS.items():
     if k not in st.session_state:
         st.session_state[k] = v
-
-if "view_3d_mode" not in st.session_state:
-    st.session_state["view_3d_mode"] = None
 
 st.subheader("1. Upload Plan & Cross-Section (C/S)")
 u1, u2 = st.columns(2)
@@ -85,6 +81,13 @@ with st.expander("📐 Floor Plan Dimensions", expanded=True):
     d["win_h"] = c2.number_input("Window Height (m)", min_value=0.0, step=0.05, key="win_h")
     d["n_vents"] = c1.number_input("No. of Ventilators", min_value=0, step=1, key="n_vents")
 
+    expected_cl = round(2.0 * ((d["bldg_L"] - d["outer_t"]) + (d["bldg_B"] - d["outer_t"])), 2)
+    if expected_cl > 0 and abs(d["outer_cl"] - expected_cl) > 0.05:
+        st.warning(f"Formula check: 2×((L−t)+(B−t)) = **{expected_cl:.2f} m** (currently {d['outer_cl']:.2f} m)")
+        if st.button(f"Fix Outer Centreline → {expected_cl:.2f} m"):
+            st.session_state["outer_cl"] = expected_cl
+            st.rerun()
+
 with st.expander("📏 Cross-Section (C/S) Dimensions", expanded=False):
     c1, c2 = st.columns(2)
     d["trench_w"] = c1.number_input("Trench / PCC Width (m)", min_value=0.0, step=0.05, key="trench_w")
@@ -129,6 +132,10 @@ with st.expander("💰 Rates (₹) & Provisions (%)", expanded=False):
     d["elec_pct"] = c1.number_input("Electrification (%)", value=7.0, step=0.5)
     d["contractor_pct"] = c2.number_input("Contractor Margin (%)", value=15.0, step=0.5)
 
+min_exc = round(d["pcc_d"] + d["f1_d"] + d["s2_d"] + d["s3_d"], 2)
+if min_exc > 0 and d["exc_depth"] < min_exc:
+    st.warning(f"C/S check: PCC + Footings depth = **{min_exc:.2f} m**, which is deeper than Excavation Depth ({d['exc_depth']:.2f} m).")
+
 meas_df, mat_df, cost_df, time_df, s = run_estimation(d)
 st.subheader("3. Complete Estimation Results (Auto-Updated)")
 k1, k2 = st.columns(2)
@@ -151,16 +158,4 @@ with t3:
 with t4:
     st.dataframe(time_df, use_container_width=True, hide_index=True)
     st.download_button("Download Time Schedule (CSV)", time_df.to_csv(index=False).encode(), "time_schedule.csv", "text/csv")
-
-st.subheader("4. 3D Building View (Optional)")
-b1, b2, b3 = st.columns(3)
-if b1.button("🏡 Outside 360°", use_container_width=True):
-    st.session_state["view_3d_mode"] = "Outside 360°"
-if b2.button("🔍 Inside 360°", use_container_width=True):
-    st.session_state["view_3d_mode"] = "Inside 360° Cutaway"
-if b3.button("✖ Hide 3D View", use_container_width=True):
-    st.session_state["view_3d_mode"] = None
-
-if st.session_state["view_3d_mode"]:
-    st.plotly_chart(build_3d_figure(d, st.session_state["view_3d_mode"]), use_container_width=True)
     
