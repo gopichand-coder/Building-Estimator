@@ -4,7 +4,7 @@ from ai_reader import extract_dimensions
 
 st.set_page_config(page_title="AI Plan & C/S Estimator", layout="wide")
 st.title("🏗️ AI Plan & C/S Building Estimator")
-st.caption("Upload Floor Plan & Cross-Section (C/S) → AI extracts dimensions → 22-Item Estimate, Materials, Cost & Time.")
+st.caption("Upload Plan & C/S → Tap AI Extract → Get 22-Item Estimate, Materials, Cost & Time.")
 
 DEFAULTS = {
     "outer_cl": 31.6, "cross_len": 6.0, "outer_t": 0.30, "cross_t": 0.20,
@@ -47,47 +47,54 @@ if st.button("✨ Auto-Extract Dimensions from Drawings (AI)", use_container_wid
                 ext = extract_dimensions(api_key, plan, cs)
                 for k in DEFAULTS:
                     if k in ext and ext[k] is not None:
-                        st.session_state[k] = int(ext[k]) if k.startswith("n_") else float(ext[k])
-                st.success(f"Dimensions extracted! {ext.get('notes', '')}")
+                        if k.startswith("n_"):
+                            st.session_state[k] = max(0, int(round(float(ext[k]))))
+                        else:
+                            st.session_state[k] = max(0.0, float(ext[k]))
+                st.session_state["ai_notes"] = ext.get("notes", "Dimensions updated from your drawings!")
+                st.rerun()
             except Exception as e:
                 st.error(f"Could not extract: {e}")
 
+if st.session_state.get("ai_notes"):
+    st.success(f"✅ AI Read: {st.session_state['ai_notes']}")
+
 st.subheader("2. Verify Extracted Dimensions")
 d = {}
-with st.expander("📐 Floor Plan Dimensions", expanded=False):
+with st.expander("📐 Floor Plan Dimensions", expanded=True):
     c1, c2 = st.columns(2)
-    d["outer_cl"] = c1.number_input("Outer Wall Centreline (m)", 1.0, value=float(st.session_state["outer_cl"]), step=0.1)
-    d["cross_len"] = c2.number_input("Cross Wall Length (m)", 0.0, value=float(st.session_state["cross_len"]), step=0.1)
-    d["outer_t"] = c1.number_input("Outer Wall Thickness (m)", 0.10, value=float(st.session_state["outer_t"]), step=0.05)
-    d["cross_t"] = c2.number_input("Cross Wall Thickness (m)", 0.10, value=float(st.session_state["cross_t"]), step=0.05)
-    d["bldg_L"] = c1.number_input("Building Outer Length (m)", 1.0, value=float(st.session_state["bldg_L"]), step=0.1)
-    d["bldg_B"] = c2.number_input("Building Outer Breadth (m)", 1.0, value=float(st.session_state["bldg_B"]), step=0.1)
-    d["floor_area"] = c1.number_input("Internal Floor Area (m²)", 1.0, value=float(st.session_state["floor_area"]), step=1.0)
-    d["n_doors"] = c2.number_input("No. of Doors", 0, value=int(st.session_state["n_doors"]), step=1)
-    d["door_w"] = c1.number_input("Door Width (m)", 0.5, value=float(st.session_state["door_w"]), step=0.1)
-    d["door_h"] = c2.number_input("Door Height (m)", 1.5, value=float(st.session_state["door_h"]), step=0.1)
-    d["n_windows"] = c1.number_input("No. of Windows", 0, value=int(st.session_state["n_windows"]), step=1)
-    d["win_w"] = c2.number_input("Window Width (m)", 0.4, value=float(st.session_state["win_w"]), step=0.1)
-    d["win_h"] = c1.number_input("Window Height (m)", 0.4, value=float(st.session_state["win_h"]), step=0.1)
-    d["n_vents"] = c2.number_input("No. of Ventilators", 0, value=int(st.session_state["n_vents"]), step=1)
+    d["outer_cl"] = c1.number_input("Outer Wall Centreline (m)", min_value=0.0, step=0.1, key="outer_cl")
+    d["cross_len"] = c2.number_input("Cross Wall Length (m)", min_value=0.0, step=0.1, key="cross_len")
+    d["outer_t"] = c1.number_input("Outer Wall Thickness (m)", min_value=0.0, step=0.05, key="outer_t")
+    d["cross_t"] = c2.number_input("Cross Wall Thickness (m)", min_value=0.0, step=0.05, key="cross_t")
+    d["bldg_L"] = c1.number_input("Building Outer Length (m)", min_value=0.0, step=0.1, key="bldg_L")
+    d["bldg_B"] = c2.number_input("Building Outer Breadth (m)", min_value=0.0, step=0.1, key="bldg_B")
+    d["floor_area"] = c1.number_input("Internal Floor Area (m²)", min_value=0.0, step=1.0, key="floor_area")
+    d["n_doors"] = c2.number_input("No. of Doors", min_value=0, step=1, key="n_doors")
+    d["door_w"] = c1.number_input("Door Width (m)", min_value=0.0, step=0.1, key="door_w")
+    d["door_h"] = c2.number_input("Door Height (m)", min_value=0.0, step=0.1, key="door_h")
+    d["n_windows"] = c1.number_input("No. of Windows", min_value=0, step=1, key="n_windows")
+    d["win_w"] = c2.number_input("Window Width (m)", min_value=0.0, step=0.1, key="win_w")
+    d["win_h"] = c1.number_input("Window Height (m)", min_value=0.0, step=0.1, key="win_h")
+    d["n_vents"] = c2.number_input("No. of Ventilators", min_value=0, step=1, key="n_vents")
 
 with st.expander("📏 Cross-Section (C/S) Dimensions", expanded=False):
     c1, c2 = st.columns(2)
-    d["trench_w"] = c1.number_input("Trench / PCC Width (m)", 0.30, value=float(st.session_state["trench_w"]), step=0.05)
-    d["exc_depth"] = c2.number_input("Excavation Depth (m)", 0.30, value=float(st.session_state["exc_depth"]), step=0.05)
-    d["pcc_d"] = c1.number_input("PCC Bed Depth (m)", 0.05, value=float(st.session_state["pcc_d"]), step=0.05)
-    d["f1_w"] = c2.number_input("1st Footing Width (m)", 0.20, value=float(st.session_state["f1_w"]), step=0.05)
-    d["f1_d"] = c1.number_input("1st Footing Depth (m)", 0.05, value=float(st.session_state["f1_d"]), step=0.05)
-    d["f2_w"] = c2.number_input("2nd Footing Width (m)", 0.20, value=float(st.session_state["f2_w"]), step=0.05)
-    d["f2_d"] = c1.number_input("2nd Footing Depth (m)", 0.05, value=float(st.session_state["f2_d"]), step=0.05)
-    d["plinth_h"] = c2.number_input("Plinth Wall Height (m)", 0.15, value=float(st.session_state["plinth_h"]), step=0.05)
-    d["super_h"] = c1.number_input("Superstructure Height (m)", 2.0, value=float(st.session_state["super_h"]), step=0.1)
-    d["slab_d"] = c2.number_input("RCC Slab Thickness (m)", 0.08, value=float(st.session_state["slab_d"]), step=0.01)
-    d["parapet_t"] = c1.number_input("Parapet Thickness (m)", 0.10, value=float(st.session_state["parapet_t"]), step=0.05)
-    d["parapet_h"] = c2.number_input("Parapet Height (m)", 0.0, value=float(st.session_state["parapet_h"]), step=0.05)
-    d["lintel_d"] = c1.number_input("Lintel Depth (m)", 0.10, value=float(st.session_state["lintel_d"]), step=0.05)
-    d["sunshade_w"] = c2.number_input("Sunshade Width (m)", 0.0, value=float(st.session_state["sunshade_w"]), step=0.05)
-    d["sand_fill_d"] = c1.number_input("Sand Fill Depth (m)", 0.0, value=float(st.session_state["sand_fill_d"]), step=0.05)
+    d["trench_w"] = c1.number_input("Trench / PCC Width (m)", min_value=0.0, step=0.05, key="trench_w")
+    d["exc_depth"] = c2.number_input("Excavation Depth (m)", min_value=0.0, step=0.05, key="exc_depth")
+    d["pcc_d"] = c1.number_input("PCC Bed Depth (m)", min_value=0.0, step=0.05, key="pcc_d")
+    d["f1_w"] = c2.number_input("1st Footing Width (m)", min_value=0.0, step=0.05, key="f1_w")
+    d["f1_d"] = c1.number_input("1st Footing Depth (m)", min_value=0.0, step=0.05, key="f1_d")
+    d["f2_w"] = c2.number_input("2nd Footing Width (m)", min_value=0.0, step=0.05, key="f2_w")
+    d["f2_d"] = c1.number_input("2nd Footing Depth (m)", min_value=0.0, step=0.05, key="f2_d")
+    d["plinth_h"] = c2.number_input("Plinth Wall Height (m)", min_value=0.0, step=0.05, key="plinth_h")
+    d["super_h"] = c1.number_input("Superstructure Height (m)", min_value=0.0, step=0.1, key="super_h")
+    d["slab_d"] = c2.number_input("RCC Slab Thickness (m)", min_value=0.0, step=0.01, key="slab_d")
+    d["parapet_t"] = c1.number_input("Parapet Thickness (m)", min_value=0.0, step=0.05, key="parapet_t")
+    d["parapet_h"] = c2.number_input("Parapet Height (m)", min_value=0.0, step=0.05, key="parapet_h")
+    d["lintel_d"] = c1.number_input("Lintel Depth (m)", min_value=0.0, step=0.05, key="lintel_d")
+    d["sunshade_w"] = c2.number_input("Sunshade Width (m)", min_value=0.0, step=0.05, key="sunshade_w")
+    d["sand_fill_d"] = c1.number_input("Sand Fill Depth (m)", min_value=0.0, step=0.05, key="sand_fill_d")
 
 with st.expander("💰 Rates (₹) & Provisions (%)", expanded=False):
     c1, c2 = st.columns(2)
