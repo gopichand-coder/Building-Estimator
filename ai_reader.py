@@ -1,6 +1,7 @@
 import io
 import json
 import re
+import time
 from PIL import Image
 from google import genai
 from google.genai import types
@@ -40,17 +41,25 @@ def extract_dimensions(api_key, plan_file, cs_file):
         contents.append("Cross-Section (C/S) diagram:")
         contents.append(Image.open(io.BytesIO(cs_file.getvalue())))
 
-    resp = client.models.generate_content(
-        model="gemini-3.5-flash-lite",
-        contents=contents,
-        config=types.GenerateContentConfig(
-            response_mime_type="application/json",
-            temperature=0.1,
-        ),
-    )
-    text = (resp.text or "").strip()
-    match = re.search(r"\{.*\}", text, re.S)
-    if not match:
-        raise ValueError("Could not read JSON from AI response.")
-    return json.loads(match.group(0))
+    last_err = None
+    for attempt in range(3):
+        try:
+            resp = client.models.generate_content(
+                model="gemini-3.5-flash-lite",
+                contents=contents,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    temperature=0.1,
+                ),
+            )
+            text = (resp.text or "").strip()
+            match = re.search(r"\{.*\}", text, re.S)
+            if not match:
+                raise ValueError("Could not read JSON from AI response.")
+            return json.loads(match.group(0))
+        except Exception as e:
+            last_err = e
+            if attempt < 2:
+                time.sleep(2)
+    raise last_err
   
