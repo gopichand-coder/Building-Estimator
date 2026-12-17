@@ -1,169 +1,107 @@
 import streamlit as st
 import pandas as pd
 
-st.set_page_config(page_title="Plan & C/S Estimator", layout="centered")
+st.set_page_config(page_title="Quantity Surveying Estimator", layout="wide")
 
-st.title("🏗️ Plan & C/S Building Estimator")
-st.caption("Upload your Floor Plan and Cross-Section (C/S) to generate a detailed quantity takeoff and cost estimate.")
+st.title("🏗️ Plan & C/S Detailed Building Estimator")
+st.caption("Generates a Civil Engineering Measurement Sheet (L × B × D), Material Breakdown, and Abstract of Cost.")
 
 # --- 1. Drawing Uploads ---
 st.subheader("1. Upload Drawings")
-col1, col2 = st.columns(2)
-with col1:
+u1, u2 = st.columns(2)
+with u1:
     plan_file = st.file_uploader("Upload Floor Plan", type=["png", "jpg", "jpeg"])
     if plan_file:
         st.image(plan_file, caption="Floor Plan", use_container_width=True)
-with col2:
+with u2:
     cs_file = st.file_uploader("Upload Cross-Section (C/S)", type=["png", "jpg", "jpeg"])
     if cs_file:
         st.image(cs_file, caption="Cross-Section (C/S)", use_container_width=True)
 
-# --- 2. Dimensions Input ---
-st.subheader("2. Verify Dimensions")
-st.info("Enter dimensions from your Plan & C/S below (in Phase 3, AI will auto-fill these from your uploaded images).")
+# --- 2. Dimensions Input (Defaults match standard 2-room textbook example) ---
+st.subheader("2. Enter / Verify Dimensions")
 
-with st.expander("📐 Dimensions from Floor Plan", expanded=True):
-    p1, p2 = st.columns(2)
-    centerline_len = p1.number_input("Total Wall Centreline Length (m)", min_value=1.0, value=36.0, step=0.5)
-    wall_thick = p2.number_input("Wall Thickness (m)", min_value=0.10, value=0.23, step=0.01)
-    plinth_area = p1.number_input("Plinth / Built-up Area (m²)", min_value=5.0, value=60.0, step=1.0)
-    num_doors = p2.number_input("Number of Doors (1.0m × 2.1m)", min_value=0, value=4, step=1)
-    num_windows = p1.number_input("Number of Windows (1.2m × 1.2m)", min_value=0, value=4, step=1)
+with st.expander("📐 Floor Plan Dimensions", expanded=True):
+    p1, p2, p3 = st.columns(3)
+    outer_cl = p1.number_input("Outer Wall Centreline Length (m)", min_value=1.0, value=31.60, step=0.1)
+    cross_len = p2.number_input("Cross/Partition Wall Clear Length (m)", min_value=0.0, value=6.00, step=0.1)
+    outer_t = p3.number_input("Outer Wall Thickness (m)", min_value=0.10, value=0.30, step=0.05)
 
-with st.expander("📏 Dimensions from Cross-Section (C/S)", expanded=True):
-    c1, c2 = st.columns(2)
-    trench_width = c1.number_input("Foundation Trench Width (m)", min_value=0.30, value=0.90, step=0.05)
-    exc_depth = c2.number_input("Excavation Depth below GL (m)", min_value=0.30, value=1.20, step=0.05)
-    pcc_thick = c1.number_input("PCC Bed Thickness (m)", min_value=0.05, value=0.15, step=0.05)
-    plinth_height = c2.number_input("Plinth Height above GL (m)", min_value=0.15, value=0.60, step=0.05)
-    wall_height = c1.number_input("Floor-to-Ceiling Height (m)", min_value=2.0, value=3.0, step=0.1)
-    slab_thick = c2.number_input("RCC Roof Slab Thickness (m)", min_value=0.08, value=0.125, step=0.005)
+    p4, p5, p6 = st.columns(3)
+    cross_t = p4.number_input("Cross Wall Thickness (m)", min_value=0.10, value=0.20, step=0.05)
+    bldg_L = p5.number_input("Overall Building Length (m)", min_value=1.0, value=9.80, step=0.1)
+    bldg_B = p6.number_input("Overall Building Breadth (m)", min_value=1.0, value=6.60, step=0.1)
 
-with st.expander("💰 Local Material & Labor Rates (₹)", expanded=False):
-    r1, r2 = st.columns(2)
-    rate_cement = r1.number_input("Cement (₹ per 50 kg bag)", value=380.0, step=10.0)
-    rate_sand = r2.number_input("Sand (₹ per m³)", value=1800.0, step=50.0)
-    rate_agg = r1.number_input("Aggregate (₹ per m³)", value=1600.0, step=50.0)
-    rate_brick = r2.number_input("Bricks (₹ per brick)", value=9.0, step=0.5)
-    rate_steel = r1.number_input("Steel (₹ per kg)", value=68.0, step=1.0)
-    labor_pct = r2.slider("Labor Cost (% of Material Cost)", min_value=15, max_value=50, value=35)
+    p7, p8, p9 = st.columns(3)
+    floor_area = p7.number_input("Total Internal Floor Area (m²)", min_value=1.0, value=54.0, step=1.0)
+    n_doors = p8.number_input("No. of Doors", min_value=0, value=2, step=1)
+    n_windows = p9.number_input("No. of Windows", min_value=0, value=4, step=1)
 
-# --- 3. Civil Engineering Calculations (Centre Line Method) ---
-if st.button("Calculate Detailed Estimation", type="primary", use_container_width=True):
-    # A. Work Quantities
-    earthwork_m3 = centerline_len * trench_width * exc_depth
-    pcc_m3 = centerline_len * trench_width * pcc_thick
+    p10, p11, p12, p13 = st.columns(4)
+    door_w = p10.number_input("Door Width (m)", min_value=0.5, value=1.0, step=0.1)
+    door_h = p11.number_input("Door Height (m)", min_value=1.5, value=2.0, step=0.1)
+    win_w = p12.number_input("Window Width (m)", min_value=0.4, value=1.5, step=0.1)
+    win_h = p13.number_input("Window Height (m)", min_value=0.4, value=1.0, step=0.1)
 
-    # Footing + Plinth Masonry
-    below_gl_h = max(0.0, exc_depth - pcc_thick)
-    footing_masonry_m3 = centerline_len * (wall_thick + 0.15) * below_gl_h
-    plinth_masonry_m3 = centerline_len * wall_thick * plinth_height
+with st.expander("📏 Cross-Section (C/S) Dimensions", expanded=True):
+    c1, c2, c3 = st.columns(3)
+    trench_w = c1.number_input("Foundation Trench / PCC Width (m)", min_value=0.30, value=0.80, step=0.05)
+    exc_depth = c2.number_input("Total Excavation Depth (m)", min_value=0.30, value=0.90, step=0.05)
+    pcc_d = c3.number_input("Foundation Concrete (PCC) Depth (m)", min_value=0.05, value=0.10, step=0.05)
 
-    # Superstructure Brickwork with Deductions
-    gross_wall_m3 = centerline_len * wall_thick * wall_height
-    door_area = num_doors * (1.0 * 2.1)
-    window_area = num_windows * (1.2 * 1.2)
-    opening_deduction_m3 = (door_area + window_area) * wall_thick
-    net_super_bw_m3 = max(0.0, gross_wall_m3 - opening_deduction_m3)
-    total_bw_m3 = footing_masonry_m3 + plinth_masonry_m3 + net_super_bw_m3
+    c4, c5, c6, c7 = st.columns(4)
+    f1_w = c4.number_input("1st Footing Width (m)", min_value=0.20, value=0.60, step=0.05)
+    f1_d = c5.number_input("1st Footing Depth (m)", min_value=0.05, value=0.10, step=0.05)
+    f2_w = c6.number_input("2nd Footing Width (m)", min_value=0.20, value=0.40, step=0.05)
+    f2_d = c7.number_input("2nd Footing Depth (m)", min_value=0.05, value=0.10, step=0.05)
 
-    # RCC Roof Slab (M20 - 1:1.5:3)
-    rcc_slab_m3 = plinth_area * slab_thick
+    c8, c9, c10 = st.columns(3)
+    plinth_h = c8.number_input("Wall Height up to Plinth (m)", min_value=0.15, value=0.70, step=0.05)
+    super_h = c9.number_input("Superstructure Wall Height (m)", min_value=2.0, value=3.20, step=0.1)
+    slab_d = c10.number_input("RCC Roof Slab Thickness (m)", min_value=0.08, value=0.15, step=0.01)
 
-    # Plastering (both sides of superstructure wall minus openings)
-    plaster_m2 = max(0.0, (2 * centerline_len * wall_height) - 2 * (door_area + window_area))
+    c11, c12, c13 = st.columns(3)
+    parapet_t = c11.number_input("Parapet Wall Thickness (m)", min_value=0.10, value=0.20, step=0.05)
+    parapet_h = c12.number_input("Parapet Wall Height (m)", min_value=0.0, value=0.90, step=0.05)
+    lintel_d = c13.number_input("Lintel Depth (m)", min_value=0.10, value=0.20, step=0.05)
 
-    # Flooring (approx 85% of plinth area)
-    flooring_m2 = plinth_area * 0.85
+    c14, c15, c16 = st.columns(3)
+    sunshade_w = c14.number_input("Sunshade Projection Width (m)", min_value=0.0, value=0.60, step=0.05)
+    sand_fill_d = c15.number_input("Sand Filling Depth in Plinth (m)", min_value=0.0, value=0.10, step=0.05)
+    subfloor_d = c16.number_input("Sub-floor Concrete Depth (m)", min_value=0.0, value=0.10, step=0.05)
 
-    # B. Material Breakdown (Wet to Dry Volume Conversion)
-    # 1 m3 cement = 28.8 bags (50 kg each)
-    # PCC 1:4:8 (sum=13, dry=1.54)
-    pcc_dry = pcc_m3 * 1.54
-    cement_pcc = (pcc_dry / 13) * 28.8
-    sand_pcc = (pcc_dry * 4) / 13
-    agg_pcc = (pcc_dry * 8) / 13
+with st.expander("💰 Rates (₹) & Provisions (%)", expanded=False):
+    r1, r2, r3 = st.columns(3)
+    rate_cement = r1.number_input("Cement (₹/50kg bag)", value=380.0, step=10.0)
+    rate_sand = r2.number_input("Sand (₹/m³)", value=1800.0, step=50.0)
+    rate_agg = r3.number_input("Aggregate (₹/m³)", value=1600.0, step=50.0)
 
-    # RCC M20 1:1.5:3 (sum=5.5, dry=1.54)
-    rcc_dry = rcc_slab_m3 * 1.54
-    cement_rcc = (rcc_dry / 5.5) * 28.8
-    sand_rcc = (rcc_dry * 1.5) / 5.5
-    agg_rcc = (rcc_dry * 3) / 5.5
+    r4, r5, r6 = st.columns(3)
+    rate_brick = r4.number_input("Bricks (₹/nos.)", value=9.0, step=0.5)
+    rate_steel = r5.number_input("Steel (₹/kg)", value=68.0, step=1.0)
+    rate_dw = r6.number_input("Doors & Windows (₹/m²)", value=4500.0, step=100.0)
 
-    # Brickwork Mortar 1:6 (25% of brickwork volume, dry=1.33)
-    bw_mortar_dry = total_bw_m3 * 0.25 * 1.33
-    cement_bw = (bw_mortar_dry / 7) * 28.8
-    sand_bw = (bw_mortar_dry * 6) / 7
-    total_bricks = total_bw_m3 * 500
+    r7, r8, r9, r10 = st.columns(4)
+    labor_pct = r7.number_input("Labor (% of Materials)", value=30.0, step=1.0)
+    water_pct = r8.number_input("Water Supply & Sanitary (%)", value=12.5, step=0.5)
+    elec_pct = r9.number_input("Electrification (%)", value=7.0, step=0.5)
+    contractor_pct = r10.number_input("Contractor Margin (%)", value=10.0, step=0.5)
 
-    # Plastering Mortar 1:5 (avg 13.5mm thick, dry=1.33)
-    plaster_mortar_dry = plaster_m2 * 0.0135 * 1.33
-    cement_plaster = (plaster_mortar_dry / 6) * 28.8
-    sand_plaster = (plaster_mortar_dry * 5) / 6
+# Helper to calculate cross wall length with T-junction deduction
+def cross_eff(w):
+    if cross_len <= 0:
+        return 0.0
+    return max(0.0, round(cross_len + outer_t - w, 2))
 
-    total_cement_bags = round(cement_pcc + cement_rcc + cement_bw + cement_plaster)
-    total_sand_m3 = round(sand_pcc + sand_rcc + sand_bw + sand_plaster, 2)
-    total_agg_m3 = round(agg_pcc + agg_rcc, 2)
-    total_bricks = round(total_bricks)
-    total_steel_kg = round(rcc_slab_m3 * 90)  # Standard thumb rule: ~90 kg/m3 for slab & lintels
-
-    # C. Cost Calculation
-    cost_cement = total_cement_bags * rate_cement
-    cost_sand = total_sand_m3 * rate_sand
-    cost_agg = total_agg_m3 * rate_agg
-    cost_bricks = total_bricks * rate_brick
-    cost_steel = total_steel_kg * rate_steel
-
-    material_total = cost_cement + cost_sand + cost_agg + cost_bricks + cost_steel
-    labor_cost = material_total * (labor_pct / 100.0)
-    contingency = (material_total + labor_cost) * 0.05
-    grand_total = material_total + labor_cost + contingency
-    sqft_area = plinth_area * 10.7639
-    cost_per_sqft = grand_total / sqft_area
-
-    # --- 4. Display Results ---
-    st.subheader("3. Estimation Summary")
-    m1, m2 = st.columns(2)
-    m1.metric("Total Estimated Cost", f"₹{grand_total:,.0f}")
-    m2.metric("Cost per sq.ft", f"₹{cost_per_sqft:,.0f} / sq.ft")
-
-    m3, m4 = st.columns(2)
-    m3.metric("Cement Required", f"{total_cement_bags} bags")
-    m4.metric("Bricks Required", f"{total_bricks:,} nos.")
-
-    st.markdown("#### A. Itemized Work Quantities (Takeoff)")
-    work_df = pd.DataFrame([
-        {"Item of Work": "Earthwork in Excavation", "Quantity": round(earthwork_m3, 2), "Unit": "m³"},
-        {"Item of Work": "PCC Bed (1:4:8)", "Quantity": round(pcc_m3, 2), "Unit": "m³"},
-        {"Item of Work": "Foundation & Plinth Masonry", "Quantity": round(footing_masonry_m3 + plinth_masonry_m3, 2), "Unit": "m³"},
-        {"Item of Work": "Superstructure Brickwork (Net after Deductions)", "Quantity": round(net_super_bw_m3, 2), "Unit": "m³"},
-        {"Item of Work": "Less: Door & Window Deductions", "Quantity": round(opening_deduction_m3, 2), "Unit": "m³"},
-        {"Item of Work": "RCC Roof Slab (M20)", "Quantity": round(rcc_slab_m3, 2), "Unit": "m³"},
-        {"Item of Work": "Wall Plastering (Both Sides, Net)", "Quantity": round(plaster_m2, 2), "Unit": "m²"},
-        {"Item of Work": "Flooring Area (Approx.)", "Quantity": round(flooring_m2, 2), "Unit": "m²"},
-    ])
-    st.dataframe(work_df, use_container_width=True, hide_index=True)
-
-    st.markdown("#### B. Material & Cost BOQ (Abstract of Cost)")
-    boq_df = pd.DataFrame([
-        {"Material / Item": "Cement (50 kg bags)", "Quantity": total_cement_bags, "Unit": "Bags", "Rate (₹)": rate_cement, "Amount (₹)": round(cost_cement)},
-        {"Material / Item": "River / M-Sand", "Quantity": total_sand_m3, "Unit": "m³", "Rate (₹)": rate_sand, "Amount (₹)": round(cost_sand)},
-        {"Material / Item": "Coarse Aggregate (20mm)", "Quantity": total_agg_m3, "Unit": "m³", "Rate (₹)": rate_agg, "Amount (₹)": round(cost_agg)},
-        {"Material / Item": "Standard Bricks", "Quantity": total_bricks, "Unit": "Nos.", "Rate (₹)": rate_brick, "Amount (₹)": round(cost_bricks)},
-        {"Material / Item": "Reinforcement Steel (Fe500)", "Quantity": total_steel_kg, "Unit": "kg", "Rate (₹)": rate_steel, "Amount (₹)": round(cost_steel)},
-        {"Material / Item": f"Labor Charges ({labor_pct}%)", "Quantity": 1, "Unit": "LS", "Rate (₹)": round(labor_cost), "Amount (₹)": round(labor_cost)},
-        {"Material / Item": "Contingencies (5%)", "Quantity": 1, "Unit": "LS", "Rate (₹)": round(contingency), "Amount (₹)": round(contingency)},
-        {"Material / Item": "GRAND TOTAL", "Quantity": "-", "Unit": "-", "Rate (₹)": "-", "Amount (₹)": round(grand_total)},
-    ])
-    st.dataframe(boq_df, use_container_width=True, hide_index=True)
-
-    # Download BOQ as CSV
-    csv_data = boq_df.to_csv(index=False).encode("utf-8")
-    st.download_button(
-        label="📥 Download BOQ Report (CSV / Excel)",
-        data=csv_data,
-        file_name="building_estimation_boq.csv",
-        mime="text/csv",
-        use_container_width=True,
-  )
-  
+if st.button("Generate Complete Quantity Surveying Estimate", type="primary", use_container_width=True):
+    rows = []
+    def add_row(item_no, desc, no, L, B, D, qty, total=""):
+        rows.append({
+            "Item No.": item_no,
+            "Description of Item": desc,
+            "No.": no,
+            "L (m)": L,
+            "B (m)": B,
+            "D/H (m)": D,
+            "Quantity": round(qty, 2) if isinstance(qty, (
+            
