@@ -19,25 +19,40 @@ def calc_22_items(d):
     sh, sd = d["super_h"], d["slab_d"]
     pt, prh, ld, sw, sfd = d["parapet_t"], d["parapet_h"], d["lintel_d"], d["sunshade_w"], d["sand_fill_d"]
 
-    ce = lambda w: 0.0 if (cl <= 0 or nc <= 0) else max(0.0, round(cl + nc * (ot - w), 2))
+    # IS 1200 Centre Line Method: L_c/c = Inner + t ; L_eff = Sum(L_c/c) - (n/2)*B
+    n_t = 2 * nc
+    ce = lambda w: 0.0 if (cl <= 0 or nc <= 0) else max(0.0, round((cl + nc * ot) - (n_t / 2.0) * w, 2))
+
     rows = []
-    def add(sn, desc, no, L, B, D, q, tot=""):
-        rows.append({"S.No": sn, "Description of item": desc, "Nos": no,
-                     "Length (L)": L, "Breadth (B)": B, "Depth (D)": D,
-                     "Quantity": round(q, 2) if isinstance(q, (int, float)) else q, "Total Quantity": tot})
+    def add(sn, desc, no, L, B, D, q, tot="", rem=""):
+        rows.append({
+            "S.No": sn,
+            "Description of item": desc,
+            "Nos": no,
+            "Length (L)": L,
+            "Breadth (B)": B,
+            "Depth (D)": D,
+            "Quantity": round(q, 2) if isinstance(q, (int, float)) else q,
+            "Total Quantity": tot,
+            "Remarks": rem,
+        })
 
     # 1. Earth work excavation in foundation trenches
     ew_o, ew_cL = ocl * tw * ed, ce(tw)
     ew_c = ew_cL * tw * ed
     ew = ew_o + ew_c
-    add("1", "Earth work excavation in foundation trenches. Overall Centre line length around the building", 1, ocl, tw, ed, ew_o)
-    add("", f"Cross wall between rooms ({nc} nos.)", 1, ew_cL, tw, ed, ew_c, f"{ew:.2f} m³")
+    add("1", "Earth work excavation in foundation trenches. Overall Centre line length around the building",
+        1, ocl, tw, ed, ew_o, "", "m³ | L_eff = 2[(L-t)+(B-t)]")
+    add("", f"Cross wall between rooms ({nc} nos.)",
+        1, ew_cL, tw, ed, ew_c, f"{ew:.2f} m³", f"m³ | L_c/c - ({n_t}/2)×{tw}")
 
     # 2. Cement Concrete (1:5:10) in foundation
     pcc_o, pcc_c = ocl * tw * pdp, ew_cL * tw * pdp
     pcc = pcc_o + pcc_c
-    add("2", "Cement Concrete (1:5:10) mix in foundation. Overall Centre line length around wall", 1, ocl, tw, pdp, pcc_o)
-    add("", f"Cross wall between rooms ({nc} nos.)", 1, ew_cL, tw, pdp, pcc_c, f"{pcc:.2f} m³")
+    add("2", "Cement Concrete (1:5:10) mix in foundation. Overall Centre line length around wall",
+        1, ocl, tw, pdp, pcc_o, "", "m³ | PCC bed")
+    add("", f"Cross wall between rooms ({nc} nos.)",
+        1, ew_cL, tw, pdp, pcc_c, f"{pcc:.2f} m³", f"m³ | L_c/c - ({n_t}/2)×{tw}")
 
     # 3. R.R. Masonry in C.M. (1:6) for footing and basement
     rr_foot = 0.0
@@ -49,28 +64,19 @@ def calc_22_items(d):
         rr_foot += v_o + v_c
         sn = "3" if idx == 0 else ""
         label = "R.R. Masonry in C.M. (1:6) for footing and basement — " if idx == 0 else ""
-        add(sn, f"{label}{n} footing: Alround building", 1, ocl, w, dp, v_o)
-        add("", f"{n} footing: Cross wall", 1, cL, w, dp, v_c)
+        add(sn, f"{label}{n} footing: Alround building", 1, ocl, w, dp, v_o, "", f"m³ | Step {n}")
+        add("", f"{n} footing: Cross wall", 1, cL, w, dp, v_c, "", f"m³ | L_c/c - ({n_t}/2)×{w}")
 
     pl_cL = ce(f2w)
     pl_o, pl_c = ocl * f2w * ph, pl_cL * f2w * ph
     pl_bw = pl_o + pl_c
     tot_fp = rr_foot + pl_bw
-    add("", "Basement alround the building", 1, ocl, f2w, ph, pl_o)
-    add("", "Cross wall for basement", 1, pl_cL, f2w, ph, pl_c, f"{tot_fp:.2f} m³")
+    add("", "Basement alround the building", 1, ocl, f2w, ph, pl_o, "", "m³ | Plinth")
+    add("", "Cross wall for basement", 1, pl_cL, f2w, ph, pl_c, f"{tot_fp:.2f} m³", f"m³ | L_c/c - ({n_t}/2)×{f2w}")
 
     # 4. 50mm thick DPC with cement concrete (1:2:4) mix
     eff_ocl = max(0.0, ocl - ver_open_len) if has_ver else ocl
     dpc_g, dpc_ded = eff_ocl * ot + ce(ot) * ct, -nd * dw * ot
     dpc = max(0.0, dpc_g + dpc_ded)
-    add("4", "50mm thick DPC with cement concrete (1:2:4) mix — Centre line length around the building", 1, round(eff_ocl + ce(ot), 2), ot, "-", dpc_g)
-    add("", "Deduct door portions", nd, dw, ot, "-", dpc_ded, f"{dpc:.2f} m²")
-
-    sand_fill = max(0.0, fa * 0.93 * sfd)
-    v = dict(ew=ew, sand_fill=sand_fill, pcc=pcc, rr_foot=rr_foot, pl_bw=pl_bw, dpc=dpc,
-             fa=fa, bL=bL, bB=bB, ocl=eff_ocl, nc=nc, cl=cl, ot=ot, ct=ct, nd=nd, dw=dw, dh=dh,
-             nw=nw, ww=ww, wh=wh, nv=nv, vw=vw, vh=vh, sh=sh, sd=sd, pt=pt, prh=prh, ld=ld, sw=sw,
-             sfd=sfd, has_ver=has_ver, n_pillars=n_pillars, pillar_w=pillar_w,
-             water_pct=d["water_pct"], elec_pct=d["elec_pct"], contractor_pct=d["contractor_pct"])
-    return calc_part2(rows, add, v)
+    add("4", "50mm thick DPC with cement concrete
     
