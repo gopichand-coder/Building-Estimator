@@ -7,16 +7,22 @@ def calc_part2(rows, add, v):
     nd, dw, dh, nw, ww, wh = v["nd"], v["dw"], v["dh"], v["nw"], v["ww"], v["wh"]
     nv, vw, vh, sh, sd = v["nv"], v["vw"], v["vh"], v["sh"], v["sd"]
     pt, prh, ld, sw = v["pt"], v["prh"], v["ld"], v["sw"]
+    has_ver = v.get("has_ver", False)
+    n_pillars = int(v.get("n_pillars", 0))
+    pillar_w = v.get("pillar_w", 0.30)
 
     sup_o, sup_c, stp = ocl * ot * sh, cl * ct * sh, 0.82
+    pil_v = (n_pillars * pillar_w * pillar_w * sh) if (has_ver and n_pillars > 0) else 0.0
     ldL, lwL, lvL = round(dw + 0.3, 2), round(ww + 0.3, 2), round(vw + 0.3, 2)
     ded_d, ded_w = -nd * dw * ot * dh, -nw * ww * ot * wh
     ded_v = -nv * vw * ot * vh
     ded_l = -(nd * ldL + nw * lwL + nv * lvL) * ot * ld
-    sup_bw = max(0.0, sup_o + sup_c + stp + ded_d + ded_w + ded_v + ded_l)
-    add("8", "Brickwork in superstructure CM (1:6) - Alround building", 1, ocl, ot, sh, sup_o)
+    sup_bw = max(0.0, sup_o + sup_c + pil_v + stp + ded_d + ded_w + ded_v + ded_l)
+    add("8", "Brickwork in superstructure CM (1:6) - Enclosed walls", 1, round(ocl, 2), ot, sh, sup_o)
     if cl > 0:
         add("", "Cross walls between rooms", 1, cl, ct, sh, sup_c)
+    if pil_v > 0:
+        add("", f"Verandah brick pillars ({pillar_w}×{pillar_w}m)", n_pillars, pillar_w, pillar_w, sh, pil_v)
     add("", "Steps (1st, 2nd & 3rd step)", 2, 1.50, 0.30, "0.15-0.45", stp)
     add("", "Deduction: For doors", nd, dw, ot, dh, ded_d)
     add("", "Deduction: For windows", nw, ww, ot, wh, ded_w)
@@ -79,4 +85,4 @@ def calc_part2(rows, add, v):
              skirt=skirt, ceil_pl=ceil_pl, int_pl=int_pl, ext_pl=ext_pl, weath=weath,
              pw=pw, p_wood=p_wood, op_a=op_a)
     return pd.DataFrame(rows), v
-  
+    
