@@ -4,7 +4,7 @@ from ai_reader import extract_dimensions
 
 st.set_page_config(page_title="AI Plan & C/S Estimator", layout="wide")
 st.title("🏗️ AI Plan & C/S Building Estimator")
-st.caption("Upload Plan & C/S → Tap AI Extract → Get Exact 22-Item Estimate, Materials, Cost & Time.")
+st.caption("Upload Plan & C/S → Tap AI Extract → Get Exact Textbook Estimate, Materials, Cost & Time.")
 
 DEFAULTS = {
     "outer_cl": 31.40, "n_cross": 2, "cross_len": 10.80, "outer_t": 0.30, "cross_t": 0.30,
@@ -12,9 +12,11 @@ DEFAULTS = {
     "n_doors": 4, "door_w": 1.0, "door_h": 2.0,
     "n_windows": 6, "win_w": 1.0, "win_h": 1.25, "n_vents": 0,
     "trench_w": 1.00, "exc_depth": 0.90, "pcc_d": 0.30,
-    "f1_w": 0.60, "f1_d": 0.60, "f2_w": 0.45, "plinth_h": 0.45,
+    "f1_w": 0.60, "f1_d": 0.60, "s2_w": 0.0, "s2_d": 0.0, "s3_w": 0.0, "s3_d": 0.0,
+    "f2_w": 0.45, "plinth_h": 0.45,
     "super_h": 3.00, "slab_d": 0.12, "parapet_t": 0.0, "parapet_h": 0.0,
     "lintel_d": 0.15, "sunshade_w": 0.0, "sand_fill_d": 0.45,
+    "has_verandah": False, "ver_open_len": 0.0, "n_pillars": 0, "pillar_w": 0.30,
 }
 for k, v in DEFAULTS.items():
     if k not in st.session_state:
@@ -46,7 +48,9 @@ if st.button("✨ Auto-Extract Dimensions from Drawings (AI)", use_container_wid
                 ext = extract_dimensions(api_key, plan, cs)
                 for k in DEFAULTS:
                     if k in ext and ext[k] is not None:
-                        if k.startswith("n_"):
+                        if k == "has_verandah":
+                            st.session_state[k] = bool(ext[k])
+                        elif k.startswith("n_"):
                             st.session_state[k] = max(0, int(round(float(ext[k]))))
                         else:
                             st.session_state[k] = max(0.0, float(ext[k]))
@@ -95,17 +99,19 @@ with st.expander("📏 Cross-Section (C/S) Dimensions", expanded=False):
     d["sunshade_w"] = c1.number_input("Sunshade Width (m)", min_value=0.0, step=0.05, key="sunshade_w")
     d["sand_fill_d"] = c2.number_input("Sand Fill Depth (m)", min_value=0.0, step=0.05, key="sand_fill_d")
 
-with st.expander("🪜 3-Step Footing & Open Verandah (Optional)", expanded=False):
+with st.expander("🪜 3-Step Footing & Open Verandah (Auto-Filled by AI)", expanded=False):
     c1, c2 = st.columns(2)
-    d["s2_w"] = c1.number_input("2nd Footing Step Width (m)", min_value=0.0, value=0.0, step=0.05)
-    d["s2_d"] = c2.number_input("2nd Footing Step Depth (m)", min_value=0.0, value=0.0, step=0.05)
-    d["s3_w"] = c1.number_input("3rd Footing Step Width (m)", min_value=0.0, value=0.0, step=0.05)
-    d["s3_d"] = c2.number_input("3rd Footing Step Depth (m)", min_value=0.0, value=0.0, step=0.05)
-    d["has_verandah"] = st.checkbox("Has Open Verandah (with brick pillars)?", value=False)
+    d["s2_w"] = c1.number_input("2nd Footing Step Width (m)", min_value=0.0, step=0.05, key="s2_w")
+    d["s2_d"] = c2.number_input("2nd Footing Step Depth (m)", min_value=0.0, step=0.05, key="s2_d")
+    d["s3_w"] = c1.number_input("3rd Footing Step Width (m)", min_value=0.0, step=0.05, key="s3_w")
+    d["s3_d"] = c2.number_input("3rd Footing Step Depth (m)", min_value=0.0, step=0.05, key="s3_d")
+    d["has_verandah"] = st.checkbox("Has Open Verandah (with brick pillars)?", key="has_verandah")
     if d["has_verandah"]:
-        d["ver_open_len"] = c1.number_input("Open Verandah Length (m)", min_value=0.0, value=8.5, step=0.1)
-        d["n_pillars"] = c2.number_input("No. of Brick Pillars", min_value=0, value=3, step=1)
-        d["pillar_w"] = st.number_input("Pillar Size (m)", min_value=0.1, value=0.30, step=0.05)
+        d["ver_open_len"] = c1.number_input("Open Verandah Length (m)", min_value=0.0, step=0.1, key="ver_open_len")
+        d["n_pillars"] = c2.number_input("No. of Brick Pillars", min_value=0, step=1, key="n_pillars")
+        d["pillar_w"] = st.number_input("Pillar Size (m)", min_value=0.1, step=0.05, key="pillar_w")
+    else:
+        d["ver_open_len"], d["n_pillars"], d["pillar_w"] = 0.0, 0, 0.30
 
 with st.expander("💰 Rates (₹) & Provisions (%)", expanded=False):
     c1, c2 = st.columns(2)
@@ -129,10 +135,10 @@ k3, k4 = st.columns(2)
 k3.metric("Cement Required", f"{s['cement']} bags")
 k4.metric("Est. Build Time", f"{s['days']} days")
 
-t1, t2, t3, t4 = st.tabs(["📋 22-Item Estimate", "🧱 Materials", "💰 Cost (₹)", "⏱️ Time Schedule"])
+t1, t2, t3, t4 = st.tabs(["📋 Textbook Estimate", "🧱 Materials", "💰 Cost (₹)", "⏱️ Time Schedule"])
 with t1:
     st.dataframe(meas_df, use_container_width=True, hide_index=True)
-    st.download_button("Download 22-Item Estimate (CSV)", meas_df.to_csv(index=False).encode(), "22_item_estimate.csv", "text/csv")
+    st.download_button("Download Estimate (CSV)", meas_df.to_csv(index=False).encode(), "textbook_estimate.csv", "text/csv")
 with t2:
     st.dataframe(mat_df, use_container_width=True, hide_index=True)
     st.download_button("Download Materials (CSV)", mat_df.to_csv(index=False).encode(), "materials.csv", "text/csv")
