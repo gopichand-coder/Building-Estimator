@@ -1,11 +1,163 @@
+import io
 import os
+import pandas as pd
 import streamlit as st
-from calc_nb import calc_notebook_estimate
 from calc_mct import calc_materials_cost_time
 from ai_reader import extract_dimensions
 
 logo_path = "logo.jpg" if os.path.exists("logo.jpg") else ("logo.png" if os.path.exists("logo.png") else None)
 st.set_page_config(page_title="Building Estimator", page_icon=logo_path or "🏗️", layout="wide")
+
+
+def calc_notebook_estimate(d):
+    tot_cl = float(d["tot_cl"])
+    n_t = int(d["n_t"])
+    n_x = int(d.get("n_x", 0))
+    bL, bB = float(d["bldg_L"]), float(d["bldg_B"])
+    ot = float(d["outer_t"])
+    fa = float(d["floor_area"])
+
+    trench_w, exc_d, pcc_d = float(d["trench_w"]), float(d["exc_depth"]), float(d["pcc_d"])
+    f1w, f1d = float(d["f1_w"]), float(d["f1_d"])
+    f2w, f2d = float(d.get("f2_w", 0.0)), float(d.get("f2_d", 0.0))
+    f3w, f3d = float(d.get("f3_w", 0.0)), float(d.get("f3_d", 0.0))
+    pl_w, pl_h = float(d["plinth_w"]), float(d["plinth_h"])
+    sh, sd = float(d["super_h"]), float(d["slab_d"])
+    pt, prh = float(d["parapet_t"]), float(d["parapet_h"])
+
+    nd, dw, dh = int(d["n_doors"]), float(d["door_w"]), float(d["door_h"])
+    nw, ww, wh = int(d["n_windows"]), float(d["win_w"]), float(d["win_h"])
+    nw1, w1w, w1h = int(d.get("n_w1", 0)), float(d.get("w1_w", 1.2)), float(d.get("w1_h", 0.6))
+    in_p = float(d.get("inner_perim", 0.0)) or max(1.0, round(tot_cl - 4 * ot, 2))
+
+    # Master Centre Line formula: L_eff = Sigma L_c/c - (n_T/2)*B - n_X*B
+    leff = lambda B: max(0.0, round(tot_cl - (n_t / 2.0) * B - n_x * B, 2))
+
+    rows = []
+
+    def add(sn, desc, nos, L, B, D, qty, total="", unit=""):
+        rows.append({
+            "S.No": sn,
+            "Description of item": desc,
+            "NOS": nos,
+            "Length (L) m": L,
+            "Breadth (B) m": B,
+            "Depth (D/H) m": D,
+            "Quantity (Qty)": round(qty, 2) if isinstance(qty, (int, float)) else qty,
+            "Total Quantity": total,
+            "Units": unit,
+        })
+
+    # 1. Earth work Excavation
+    L1 = leff(trench_w)
+    ew = L1 * trench_w * exc_d
+    add("1.", "Earth work Excavation", 1, L1, trench_w, exc_d, ew, f"{ew:.2f}", "m³")
+
+    # 2. CC (1:5:10) Bed for foundation
+    pcc = L1 * trench_w * pcc_d
+    add("2.", "CC (1:5:10) Bed for foundation", 1, L1, trench_w, pcc_d, pcc, f"{pcc:.2f}", "m³")
+
+    # 3. RR masonry with cm (1:4) footings
+    steps = [("1st footing", f1w, f1d), ("2nd footing", f2w, f2d), ("3rd footing", f3w, f3d)]
+    active = [(lbl, w, dp) for lbl, w, dp in steps if w > 0 and dp > 0]
+    rr_tot = sum(leff(w) * w * dp for _, w, dp in active)
+    for idx, (lbl, w, dp) in enumerate(active):
+        Ls = leff(w)
+        q = Ls * w * dp
+        is_last = idx == len(active) - 1
+        sn = "3." if idx == 0 else ""
+        desc = f"RR masonry with cm (1:4) for {lbl}" if idx == 0 else f"for {lbl}"
+        add(sn, desc, 1, Ls, w, dp, q, f"{rr_tot:.2f}" if is_last else "", "m³")
+
+    # 4. BM with cm (1:5) for Basement with sand filling
+    L4 = leff(pl_w)
+    pl_bm = L4 * pl_w * pl_h
+    add("4.", "BM with cm (1:5) for Basement with sand filling", 1, L4, pl_w, pl_h, pl_bm, f"{pl_bm:.2f}", "m³")
+
+    # 5. Brick Masonry with cm (1:5) for SuperStructure
+    L5 = leff(ot)
+    sup_g = L5 * ot * sh
+    d_v = -nd * dw * ot * dh
+    w_v = -nw * ww * ot * wh
+    w1_v = -nw1 * w1w * ot * w1h
+    sup_net = max(0.0, sup_g + d_v + w_v + w1_v)
+    add("5.", "Brick Masonry with cm (1:5) for SuperStructure", 1, L5, ot, sh, sup_g, "", "m³")
+    add("", "Deductions for openings — Door (D)", nd, dw, ot, dh, d_v, "", "m³")
+    if nw > 0:
+        add("", "Windows (W)", nw, ww, ot, wh, w_v, "", "m³")
+    if nw1 > 0:
+        add("", "Window (W1)", nw1, w1w, ot, w1h, w1_v, "", "m³")
+    rows[-1]["Total Quantity"] = f"{sup_net:.2f}"
+
+    # 6. RCC (1:1.5:3) Slab
+    rcc = bL * bB * sd
+    add("6.", f"RCC (1:1.5:3) Slab with {int(round(sd * 1000))}mm thickness", 1, bL, bB, sd, rcc, f"{rcc:.2f}", "m³")
+
+    # 7. Brick Masonry with cm (1:6) for parapet wall
+    par_L = round(2 * ((bL - pt) + (bB - pt)), 2) if (pt > 0 and prh > 0) else 0.0
+    par_v = par_L * pt * prh
+    add("7.", "Brick Masonry with cm (1:6) for parapet wall", 1, par_L, pt, prh, par_v, f"{par_v:.2f}", "m³")
+
+    # 8. Ceiling plastering with cm (1:3)
+    add("8.", "Ceiling plastering with cm (1:3)", 1, "-", "-", "-", fa, f"{fa:.2f}", "m²")
+
+    # 9. Internal wall plastering (area only deduction)
+    int_g = in_p * sh
+    d_a = -nd * dw * dh
+    w_a = -nw * ww * wh
+    w1_a = -nw1 * w1w * w1h
+    int_net = max(0.0, int_g + d_a + w_a + w1_a)
+    add("9.", "plastering with cm (1:5) 12mm thickness for Internal wall", 1, in_p, "-", sh, int_g, "", "m²")
+    add("", "Deduction for openings — Door (D)", nd, dw, "-", dh, d_a, "", "m²")
+    if nw > 0:
+        add("", "Windows (W)", nw, ww, "-", wh, w_a, "", "m²")
+    if nw1 > 0:
+        add("", "Window (W1)", nw1, w1w, "-", w1h, w1_a, "", "m²")
+    rows[-1]["Total Quantity"] = f"{int_net:.2f}"
+
+    # 10. External wall plastering (exterior openings area only)
+    ext_p = round(2 * (bL + bB), 2)
+    ext_h = round(sh + sd + prh, 2)
+    ext_g = ext_p * ext_h
+    ext_net = max(0.0, ext_g + w_a + w1_a)
+    add("10.", "plastering with cm (1:5) 12mm thickness for External wall", 1, ext_p, "-", ext_h, ext_g, "", "m²")
+    if nw > 0:
+        add("", "Deduction for ext. openings — Windows (W)", nw, ww, "-", wh, w_a, "", "m²")
+    if nw1 > 0:
+        add("", "Window (W1)", nw1, w1w, "-", w1h, w1_a, "", "m²")
+    rows[-1]["Total Quantity"] = f"{ext_net:.2f}"
+
+    # 11. Flooring with cm (1:3:6)
+    add("11.", "Flooring with cm (1:3:6)", 1, "-", "-", "-", fa, f"{fa:.2f}", "m²")
+
+    # 12. Plastering inside of parapet wall
+    par_in_L = round(2 * ((bL - 2 * pt) + (bB - 2 * pt)), 2) if (pt > 0 and prh > 0) else 0.0
+    par_in_H = round(prh + pt, 2)
+    par_in_a = par_in_L * par_in_H
+    add("12.", "Plastering with cm (1:5) for Inside of parapet wall", 1, par_in_L, "-", par_in_H, par_in_a, f"{par_in_a:.2f}", "m²")
+
+    # 13. Weather proof course top of roof slab
+    wpc_L, wpc_B = round(bL - 2 * pt, 2), round(bB - 2 * pt, 2)
+    wpc_a = max(0.0, wpc_L * wpc_B)
+    add("13.", "Weather proof course top of with cm (1:3) roof slab", 1, wpc_L, wpc_B, "-", wpc_a, f"{wpc_a:.2f}", "m²")
+
+    info = dict(
+        ew=ew, pcc=pcc, rr=rr_tot, pl_bm=pl_bm, sup_net=sup_net,
+        rcc=rcc, par_v=par_v, fa=fa, int_net=int_net, ext_net=ext_net,
+        par_in_a=par_in_a, wpc_a=wpc_a,
+        op_a=abs(d_a + w_a + w1_a),
+        steel_kg=round(rcc * 0.015 * 7850),
+        sand_fill=round(fa * pl_h * 0.90, 2),
+        bL=bL, bB=bB,
+    )
+    return pd.DataFrame(rows), info
+
+
+class _MemFile(io.BytesIO):
+    def __init__(self, data, name):
+        super().__init__(data)
+        self.name = name
+
 
 st.markdown("""
 <style>
@@ -14,14 +166,14 @@ st.markdown("""
     padding: 0.9rem 1.2rem;
     border-radius: 14px;
     color: white;
-    margin-bottom: 0.9rem;
+    margin-bottom: 0.7rem;
 }
 .hero h1 { margin: 0; font-size: 1.55rem; color: #ffffff !important; }
 .kpi-grid {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
     gap: 0.6rem;
-    margin: 0.9rem 0;
+    margin: 1rem 0 0.5rem 0;
 }
 .kpi {
     background: linear-gradient(145deg, #132238, #1d3557);
@@ -49,6 +201,7 @@ with h1:
 with h2:
     st.markdown('<div class="hero"><h1>Building Estimator</h1></div>', unsafe_allow_html=True)
 
+# Start at ZERO until an image is extracted or dimensions are entered
 DEFAULTS = {
     "tot_cl": 0.0, "n_t": 0, "n_x": 0, "outer_t": 0.0,
     "bldg_L": 0.0, "bldg_B": 0.0, "floor_area": 0.0, "inner_perim": 0.0,
@@ -68,44 +221,67 @@ for k, v in DEFAULTS.items():
 if "page" not in st.session_state:
     st.session_state["page"] = "📐 Input & AI"
 
-page = st.session_state["page"]
+# --- SELECTION BOX (answer appears BELOW this box) ---
+page = st.radio(
+    "Navigation",
+    ["📐 Input & AI", "📋 Estimation", "🧱 Materials & Cost", "⏱️ Time Schedule"],
+    horizontal=True,
+    label_visibility="collapsed",
+    key="page",
+)
 
+# --- CONTENT / ANSWER BELOW THE SELECTION BOX ---
 if page == "📐 Input & AI":
     st.subheader("1. Upload Plan & Cross-Section (C/S)")
     u1, u2 = st.columns(2)
     with u1:
-        plan = st.file_uploader("Upload Floor Plan", type=["png", "jpg", "jpeg"])
-        if plan:
-            st.image(plan, caption="Floor Plan", use_container_width=True)
+        plan_up = st.file_uploader("Upload Floor Plan", type=["png", "jpg", "jpeg"])
+        if plan_up is not None:
+            st.session_state["plan_bytes"] = plan_up.getvalue()
+            st.session_state["plan_name"] = plan_up.name
+        if st.session_state.get("plan_bytes"):
+            st.image(st.session_state["plan_bytes"], caption="Floor Plan", use_container_width=True)
     with u2:
-        cs = st.file_uploader("Upload Cross-Section (C/S)", type=["png", "jpg", "jpeg"])
-        if cs:
-            st.image(cs, caption="Cross-Section (C/S)", use_container_width=True)
+        cs_up = st.file_uploader("Upload Cross-Section (C/S)", type=["png", "jpg", "jpeg"])
+        if cs_up is not None:
+            st.session_state["cs_bytes"] = cs_up.getvalue()
+            st.session_state["cs_name"] = cs_up.name
+        if st.session_state.get("cs_bytes"):
+            st.image(st.session_state["cs_bytes"], caption="Cross-Section (C/S)", use_container_width=True)
 
     api_key = st.secrets.get("GEMINI_API_KEY", "") if hasattr(st, "secrets") else ""
     if not api_key:
         api_key = st.text_input("Gemini API Key (free from aistudio.google.com)", type="password")
 
     if st.button("✨ Auto-Extract Dimensions (AI)", use_container_width=True, type="primary"):
+        has_plan = bool(st.session_state.get("plan_bytes"))
+        has_cs = bool(st.session_state.get("cs_bytes"))
         if not api_key:
             st.warning("Enter your Gemini API Key first.")
-        elif not plan and not cs:
+        elif not has_plan and not has_cs:
             st.warning("Upload a Floor Plan or Cross-Section first.")
         else:
+            plan_obj = _MemFile(st.session_state["plan_bytes"], st.session_state["plan_name"]) if has_plan else None
+            cs_obj = _MemFile(st.session_state["cs_bytes"], st.session_state["cs_name"]) if has_cs else None
             with st.spinner("Analyzing drawings..."):
                 try:
-                    ext = extract_dimensions(api_key, plan, cs)
+                    ext = extract_dimensions(api_key, plan_obj, cs_obj)
                     if ext.get("outer_cl") and ext.get("cross_len"):
-                        st.session_state["tot_cl"] = round(float(ext["outer_cl"]) + float(ext["cross_len"]) + int(ext.get("n_cross", 0)) * float(ext.get("outer_t", 0.30)), 2)
+                        st.session_state["tot_cl"] = round(
+                            float(ext["outer_cl"]) + float(ext["cross_len"]) + int(ext.get("n_cross", 0)) * float(ext.get("outer_t", 0.30)),
+                            2,
+                        )
                     if ext.get("n_cross") is not None:
                         st.session_state["n_t"] = max(0, int(ext["n_cross"]) * 2)
-                    for m_k, e_k in [("outer_t","outer_t"),("bldg_L","bldg_L"),("bldg_B","bldg_B"),("floor_area","floor_area"),
-                                     ("trench_w","trench_w"),("exc_depth","exc_depth"),("pcc_d","pcc_d"),
-                                     ("f1_w","f1_w"),("f1_d","f1_d"),("f2_w","s2_w"),("f2_d","s2_d"),
-                                     ("f3_w","s3_w"),("f3_d","s3_d"),("plinth_w","f2_w"),("plinth_h","plinth_h"),
-                                     ("super_h","super_h"),("slab_d","slab_d"),("parapet_t","parapet_t"),("parapet_h","parapet_h"),
-                                     ("n_doors","n_doors"),("door_w","door_w"),("door_h","door_h"),
-                                     ("n_windows","n_windows"),("win_w","win_w"),("win_h","win_h")]:
+                    for m_k, e_k in [
+                        ("outer_t", "outer_t"), ("bldg_L", "bldg_L"), ("bldg_B", "bldg_B"), ("floor_area", "floor_area"),
+                        ("trench_w", "trench_w"), ("exc_depth", "exc_depth"), ("pcc_d", "pcc_d"),
+                        ("f1_w", "f1_w"), ("f1_d", "f1_d"), ("f2_w", "s2_w"), ("f2_d", "s2_d"),
+                        ("f3_w", "s3_w"), ("f3_d", "s3_d"), ("plinth_w", "f2_w"), ("plinth_h", "plinth_h"),
+                        ("super_h", "super_h"), ("slab_d", "slab_d"), ("parapet_t", "parapet_t"), ("parapet_h", "parapet_h"),
+                        ("n_doors", "n_doors"), ("door_w", "door_w"), ("door_h", "door_h"),
+                        ("n_windows", "n_windows"), ("win_w", "win_w"), ("win_h", "win_h"),
+                    ]:
                         if e_k in ext and ext[e_k] is not None:
                             st.session_state[m_k] = max(0, int(round(float(ext[e_k])))) if m_k.startswith("n_") else max(0.0, float(ext[e_k]))
                     st.session_state["ai_notes"] = ext.get("notes", "Extracted! Verify below.")
@@ -171,6 +347,7 @@ if page == "📐 Input & AI":
         c1.number_input("Electrification (%)", step=0.5, key="elec_pct")
         c2.number_input("Contractor Margin (%)", step=0.5, key="contractor_pct")
 
+# --- COMPUTE AFTER INPUTS ---
 d = {k: st.session_state[k] for k in DEFAULTS}
 has_data = (d["tot_cl"] > 0 or d["bldg_L"] > 0 or d["floor_area"] > 0)
 
@@ -211,6 +388,7 @@ elif page == "⏱️ Time Schedule":
         st.dataframe(time_df, use_container_width=True, hide_index=True)
         st.download_button("⬇️ Download Time Schedule (CSV)", time_df.to_csv(index=False).encode(), "time_schedule.csv", "text/csv", use_container_width=True)
 
+# --- SUMMARY CARDS AT THE BOTTOM ---
 st.markdown(
     f"""<div class="kpi-grid">
       <div class="kpi"><div class="lbl">Grand Total</div><div class="val">₹{s['grand']:,.0f}</div></div>
@@ -219,13 +397,5 @@ st.markdown(
       <div class="kpi"><div class="lbl">Duration</div><div class="val">{s['days']} days</div></div>
     </div>""",
     unsafe_allow_html=True,
-)
-
-st.radio(
-    "Navigation",
-    ["📐 Input & AI", "📋 Estimation", "🧱 Materials & Cost", "⏱️ Time Schedule"],
-    horizontal=True,
-    label_visibility="collapsed",
-    key="page",
-        )
-        
+    )
+    
