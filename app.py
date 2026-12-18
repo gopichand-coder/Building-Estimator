@@ -410,16 +410,4 @@ st.markdown(
       <div class="kpi"><div class="lbl">Cement</div><div class="val">{s['cement']} bags</div></div>
       <div class="kpi"><div class="lbl">Duration</div><div class="val">{s['days']} days</div></div>
     </div>""",
-    unsafe_allow_html=True
-# --- SUMMARY CARDS AT THE BOTTOM ---
-st.markdown(
-    f"""<div class="kpi-grid">
-      <div class="kpi"><div class="lbl">Grand Total</div><div class="val">₹{s['grand']:,.0f}</div></div>
-      <div class="kpi"><div class="lbl">Cost / sq.ft</div><div class="val">₹{s['cost_sqft']:,.0f}</div></div>
-      <div class="kpi"><div class="lbl">Cement</div><div class="val">{s['cement']} bags</div></div>
-      <div class="kpi"><div class="lbl">Duration</div><div class="val">{s['days']} days</div></div>
-    </div>""",
-    unsafe_allow_html=True,
-)
-    
-    
+    unsafe_allow_html=Tru
