@@ -409,4 +409,21 @@ elif page == "🏠 3D View":
                 with st.spinner("Building 3D model from your plan..."):
                     try:
                         st.session_state["layout_3d"] = extract_3d_layout(
-                            api_key, st.session_state["plan
+                                                        api_key, st.session_state["plan_bytes"], d["bldg_L"], d["bldg_B"]
+                        )
+                        st.rerun()
+                    except Exception as e:
+                        st.error(f"3D AI read failed: {e}")
+        render_3d_building(d, layout=st.session_state.get("layout_3d"))
+
+# --- SUMMARY CARDS AT THE BOTTOM ---
+st.markdown(
+    f"""<div class="kpi-grid">
+      <div class="kpi"><div class="lbl">Grand Total</div><div class="val">₹{s['grand']:,.0f}</div></div>
+      <div class="kpi"><div class="lbl">Cost / sq.ft</div><div class="val">₹{s['cost_sqft']:,.0f}</div></div>
+      <div class="kpi"><div class="lbl">Cement</div><div class="val">{s['cement']} bags</div></div>
+      <div class="kpi"><div class="lbl">Duration</div><div class="val">{s['days']} days</div></div>
+    </div>""",
+    unsafe_allow_html=True,
+)
+
