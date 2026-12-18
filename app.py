@@ -411,3 +411,4 @@ st.markdown(
       <div class="kpi"><div class="lbl">Duration</div><div class="val">{s['days']} days</div></div>
     </div>""",
     unsafe_allow_html=True
+)
