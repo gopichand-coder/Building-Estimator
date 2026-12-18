@@ -4,7 +4,7 @@ import pandas as pd
 import streamlit as st
 from calc_mct import calc_materials_cost_time
 from ai_reader import extract_dimensions
-from viewer3d import render_3d_building
+from viewer3d import render_3d_building, extract_3d_layout
 
 logo_path = "logo.jpg" if os.path.exists("logo.jpg") else ("logo.png" if os.path.exists("logo.png") else None)
 st.set_page_config(page_title="Building Estimator", page_icon=logo_path or "🏗️", layout="wide")
@@ -400,15 +400,13 @@ elif page == "🏠 3D View":
     if not has_data:
         st.info("Upload Plan & C/S images above and tap **Auto-Extract Dimensions (AI)** to see your 3D house.")
     else:
-        render_3d_building(d)
-
-# --- SUMMARY CARDS AT THE BOTTOM ---
-st.markdown(
-    f"""<div class="kpi-grid">
-      <div class="kpi"><div class="lbl">Grand Total</div><div class="val">₹{s['grand']:,.0f}</div></div>
-      <div class="kpi"><div class="lbl">Cost / sq.ft</div><div class="val">₹{s['cost_sqft']:,.0f}</div></div>
-      <div class="kpi"><div class="lbl">Cement</div><div class="val">{s['cement']} bags</div></div>
-      <div class="kpi"><div class="lbl">Duration</div><div class="val">{s['days']} days</div></div>
-    </div>""",
-    unsafe_allow_html=True
-)
+        if st.button("✨ Generate 3D from Uploaded Plan (AI)", use_container_width=True):
+            if not api_key:
+                st.warning("Enter your Gemini API Key first.")
+            elif not st.session_state.get("plan_bytes"):
+                st.warning("Upload a Floor Plan image first.")
+            else:
+                with st.spinner("Building 3D model from your plan..."):
+                    try:
+                        st.session_state["layout_3d"] = extract_3d_layout(
+                            api_key, st.session_state["plan
