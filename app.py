@@ -10,29 +10,32 @@ st.set_page_config(page_title="Building Estimator", page_icon=logo_path or "🏗
 st.markdown("""
 <style>
 .hero {
-    background: linear-gradient(135deg, #0b2c6b 0%, #1d5bb8 65%, #f2741f 100%);
-    padding: 1.2rem 1.4rem;
-    border-radius: 16px;
+    background: linear-gradient(135deg, #0b2c6b 0%, #1d5bb8 70%, #f2741f 100%);
+    padding: 0.9rem 1.2rem;
+    border-radius: 14px;
     color: white;
-    margin-bottom: 1rem;
-    box-shadow: 0 6px 18px rgba(11,44,107,0.28);
+    margin-bottom: 0.8rem;
 }
-.hero h1 { margin: 0; font-size: 1.7rem; color: #ffffff !important; }
-.hero p { margin: 0.25rem 0 0; font-size: 0.92rem; color: #eef4ff; }
+.hero h1 { margin: 0; font-size: 1.55rem; color: #ffffff !important; }
+.kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 0.6rem;
+    margin-top: 0.8rem;
+}
 .kpi {
     background: linear-gradient(145deg, #132238, #1d3557);
-    border: 1px solid rgba(242,116,31,0.45);
-    border-radius: 14px;
-    padding: 0.9rem 1rem;
+    border: 1px solid rgba(242,116,31,0.5);
+    border-radius: 12px;
+    padding: 0.7rem 0.6rem;
     text-align: center;
     color: white;
-    margin-bottom: 0.7rem;
 }
-.kpi .lbl { font-size: 0.78rem; color: #b8c7e0; text-transform: uppercase; letter-spacing: 0.5px; }
-.kpi .val { font-size: 1.35rem; font-weight: 700; color: #ff9f4a; margin-top: 0.2rem; }
+.kpi .lbl { font-size: 0.7rem; color: #b8c7e0; text-transform: uppercase; letter-spacing: 0.4px; }
+.kpi .val { font-size: 1.2rem; font-weight: 700; color: #ff9f4a; margin-top: 0.15rem; }
 div[data-testid="stRadio"] > div {
     background: #10203a;
-    padding: 0.45rem;
+    padding: 0.4rem;
     border-radius: 12px;
     border: 1px solid #2b4c7e;
 }
@@ -42,13 +45,9 @@ div[data-testid="stRadio"] > div {
 h1, h2 = st.columns([1, 6])
 with h1:
     if logo_path:
-        st.image(logo_path, width=72)
+        st.image(logo_path, width=64)
 with h2:
-    st.markdown(
-        '<div class="hero"><h1>Building Estimator</h1>'
-        '<p>IS 1200 Centre Line Method • Exact 13-Item Estimate • Materials • Cost • Time</p></div>',
-        unsafe_allow_html=True,
-    )
+    st.markdown('<div class="hero"><h1>Building Estimator</h1></div>', unsafe_allow_html=True)
 
 DEFAULTS = {
     "tot_cl": 66.20, "n_t": 8, "n_x": 0, "outer_t": 0.30,
@@ -60,40 +59,19 @@ DEFAULTS = {
     "n_doors": 5, "door_w": 1.00, "door_h": 2.10,
     "n_windows": 6, "win_w": 1.20, "win_h": 1.20,
     "n_w1": 1, "w1_w": 1.20, "w1_h": 0.60,
+    "r_cem": 380.0, "r_snd": 1800.0, "r_agg": 1600.0, "r_brk": 9.0, "r_stl": 68.0, "r_dw": 4500.0,
+    "labor_pct": 30.0, "water_pct": 12.5, "elec_pct": 7.0, "contractor_pct": 15.0,
 }
 for k, v in DEFAULTS.items():
     if k not in st.session_state:
         st.session_state[k] = v
 
 page = st.radio(
-    "Choose Section",
+    "Navigation",
     ["📐 Input & AI", "📋 Estimation", "🧱 Materials & Cost", "⏱️ Time Schedule"],
     horizontal=True,
     label_visibility="collapsed",
 )
-
-d = {k: st.session_state[k] for k in DEFAULTS}
-d.update(
-    r_cem=st.session_state.get("r_cem", 380.0),
-    r_snd=st.session_state.get("r_snd", 1800.0),
-    r_agg=st.session_state.get("r_agg", 1600.0),
-    r_brk=st.session_state.get("r_brk", 9.0),
-    r_stl=st.session_state.get("r_stl", 68.0),
-    r_dw=st.session_state.get("r_dw", 4500.0),
-    labor_pct=st.session_state.get("labor_pct", 30.0),
-    water_pct=st.session_state.get("water_pct", 12.5),
-    elec_pct=st.session_state.get("elec_pct", 7.0),
-    contractor_pct=st.session_state.get("contractor_pct", 15.0),
-)
-
-est_df, info = calc_notebook_estimate(d)
-mat_df, cost_df, time_df, s = calc_materials_cost_time(info, d)
-
-k1, k2, k3, k4 = st.columns(4)
-k1.markdown(f'<div class="kpi"><div class="lbl">Grand Total</div><div class="val">₹{s["grand"]:,.0f}</div></div>', unsafe_allow_html=True)
-k2.markdown(f'<div class="kpi"><div class="lbl">Cost / sq.ft</div><div class="val">₹{s["cost_sqft"]:,.0f}</div></div>', unsafe_allow_html=True)
-k3.markdown(f'<div class="kpi"><div class="lbl">Cement</div><div class="val">{s["cement"]} bags</div></div>', unsafe_allow_html=True)
-k4.markdown(f'<div class="kpi"><div class="lbl">Duration</div><div class="val">{s["days"]} days</div></div>', unsafe_allow_html=True)
 
 if page == "📐 Input & AI":
     st.subheader("1. Upload Plan & Cross-Section (C/S)")
@@ -141,7 +119,7 @@ if page == "📐 Input & AI":
     if st.session_state.get("ai_notes"):
         st.success(f"✅ {st.session_state['ai_notes']}")
 
-    st.subheader("2. Verify Plan & Cross-Section Dimensions")
+    st.subheader("2. Verify Dimensions")
     with st.expander("📏 Centre-Line & Plan Dimensions", expanded=True):
         c1, c2 = st.columns(2)
         c1.number_input("Total Centre-Line ΣL_c/c (m)", min_value=0.0, step=0.1, key="tot_cl")
@@ -185,18 +163,22 @@ if page == "📐 Input & AI":
 
     with st.expander("💰 Rates (₹) & Provisions (%)", expanded=False):
         c1, c2 = st.columns(2)
-        c1.number_input("Cement (₹/bag)", value=380.0, step=10.0, key="r_cem")
-        c2.number_input("Sand (₹/m³)", value=1800.0, step=50.0, key="r_snd")
-        c1.number_input("Aggregate (₹/m³)", value=1600.0, step=50.0, key="r_agg")
-        c2.number_input("Bricks (₹/nos.)", value=9.0, step=0.5, key="r_brk")
-        c1.number_input("Steel (₹/kg)", value=68.0, step=1.0, key="r_stl")
-        c2.number_input("Doors & Windows (₹/m²)", value=4500.0, step=100.0, key="r_dw")
-        c1.number_input("Labor (%)", value=30.0, step=1.0, key="labor_pct")
-        c2.number_input("Water Supply (%)", value=12.5, step=0.5, key="water_pct")
-        c1.number_input("Electrification (%)", value=7.0, step=0.5, key="elec_pct")
-        c2.number_input("Contractor Margin (%)", value=15.0, step=0.5, key="contractor_pct")
+        c1.number_input("Cement (₹/bag)", step=10.0, key="r_cem")
+        c2.number_input("Sand (₹/m³)", step=50.0, key="r_snd")
+        c1.number_input("Aggregate (₹/m³)", step=50.0, key="r_agg")
+        c2.number_input("Bricks (₹/nos.)", step=0.5, key="r_brk")
+        c1.number_input("Steel (₹/kg)", step=1.0, key="r_stl")
+        c2.number_input("Doors & Windows (₹/m²)", step=100.0, key="r_dw")
+        c1.number_input("Labor (%)", step=1.0, key="labor_pct")
+        c2.number_input("Water Supply (%)", step=0.5, key="water_pct")
+        c1.number_input("Electrification (%)", step=0.5, key="elec_pct")
+        c2.number_input("Contractor Margin (%)", step=0.5, key="contractor_pct")
 
-elif page == "📋 Estimation":
+d = {k: st.session_state[k] for k in DEFAULTS}
+est_df, info = calc_notebook_estimate(d)
+mat_df, cost_df, time_df, s = calc_materials_cost_time(info, d)
+
+if page == "📋 Estimation":
     st.subheader("Detailed Estimation Table (Items 1–13)")
     st.dataframe(est_df, use_container_width=True, hide_index=True)
     st.download_button("⬇️ Download Estimation (CSV)", est_df.to_csv(index=False).encode(), "building_estimation.csv", "text/csv", use_container_width=True)
@@ -212,8 +194,18 @@ elif page == "🧱 Materials & Cost":
         st.dataframe(cost_df, use_container_width=True, hide_index=True)
         st.download_button("⬇️ Download Cost Abstract (CSV)", cost_df.to_csv(index=False).encode(), "cost_abstract.csv", "text/csv", use_container_width=True)
 
-else:
+elif page == "⏱️ Time Schedule":
     st.subheader("Construction Time Schedule")
     st.dataframe(time_df, use_container_width=True, hide_index=True)
     st.download_button("⬇️ Download Time Schedule (CSV)", time_df.to_csv(index=False).encode(), "time_schedule.csv", "text/csv", use_container_width=True)
-                                                                                
+
+st.markdown(
+    f"""<div class="kpi-grid">
+      <div class="kpi"><div class="lbl">Grand Total</div><div class="val">₹{s['grand']:,.0f}</div></div>
+      <div class="kpi"><div class="lbl">Cost / sq.ft</div><div class="val">₹{s['cost_sqft']:,.0f}</div></div>
+      <div class="kpi"><div class="lbl">Cement</div><div class="val">{s['cement']} bags</div></div>
+      <div class="kpi"><div class="lbl">Duration</div><div class="val">{s['days']} days</div></div>
+    </div>""",
+    unsafe_allow_html=True,
+        )
+    
