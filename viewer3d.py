@@ -1,26 +1,94 @@
+import io
 import json
+import re
 import streamlit.components.v1 as components
+from PIL import Image
 
 
-def render_3d_building(d, height=460):
-    """Renders an interactive Three.js 3D architectural view inside Streamlit.
-    No Node.js / React / extra pip packages needed."""
+def extract_3d_layout(api_key, plan_bytes, bldg_L=7.4, bldg_B=8.6):
+    """Uses Gemini to read the exact rooms, doors, windows, and steps from the uploaded Floor Plan."""
+    from google import genai
+    from google.genai import types
+
+    img = Image.open(io.BytesIO(plan_bytes)).convert("RGB")
+    prompt = """Analyze this architectural floor plan image and return ONLY valid JSON describing the building layout in normalized coordinates from 0.0 to 1.0 (x: left=0 to right=1, y: back/top=0 to front/bottom=1):
+{
+  "rooms": [
+    {"name": "KITCHEN", "x1": 0.0, "y1": 0.0, "x2": 0.37, "y2": 0.5, "w_m": 2.5, "h_m": 4.0}
+  ],
+  "ext_doors": [
+    {"wall": "front", "pos": 0.22, "has_steps": true}
+  ],
+  "int_doors": [
+    {"x1": 0.22, "y1": 0.5, "x2": 0.32, "y2": 0.5}
+  ],
+  "windows": [
+    {"wall": "back", "pos": 0.20},
+    {"wall": "left", "pos": 0.25}
+  ]
+}
+Rules:
+- wall must be one of: "front" (bottom y=1), "back" (top y=0), "left" (x=0), "right" (x=1).
+- pos is 0.0 to 1.0 along that wall (left→right for front/back, back/top→front/bottom for left/right).
+- Read EVERY room, EVERY exterior door (D with steps), EVERY interior door (D between rooms), and EVERY window (W / W1).
+- Return ONLY the JSON object, no markdown or extra text."""
+
+    client = genai.Client(api_key=api_key)
+    resp = client.models.generate_content(
+        model="gemini-3.5-flash-lite",
+        contents=[prompt, img],
+        config=types.GenerateContentConfig(temperature=0.0),
+    )
+    txt = (resp.text or "").strip()
+    m = re.search(r"\{.*\}", txt, re.S)
+    if not m:
+        raise ValueError("Could not parse 3D layout JSON.")
+    return json.loads(m.group(0))
+
+
+def _default_layout():
+    # Exact layout matching Kitchen + Bed (back) / wide Hall (front) plan
+    return {
+        "rooms": [
+            {"name": "KITCHEN", "x1": 0.0, "y1": 0.0, "x2": 0.38, "y2": 0.5, "w_m": 2.5, "h_m": 4.0},
+            {"name": "BED",     "x1": 0.38, "y1": 0.0, "x2": 1.0, "y2": 0.5, "w_m": 4.0, "h_m": 4.0},
+            {"name": "HALL",    "x1": 0.0, "y1": 0.5, "x2": 1.0, "y2": 1.0, "w_m": 6.8, "h_m": 4.0},
+        ],
+        "ext_doors": [
+            {"wall": "front", "pos": 0.23, "has_steps": True},
+            {"wall": "front", "pos": 0.77, "has_steps": True},
+        ],
+        "int_doors": [
+            {"x1": 0.20, "y1": 0.5, "x2": 0.34, "y2": 0.5},
+            {"x1": 0.72, "y1": 0.5, "x2": 0.86, "y2": 0.5},
+        ],
+        "windows": [
+            {"wall": "back",  "pos": 0.20},
+            {"wall": "back",  "pos": 0.70},
+            {"wall": "left",  "pos": 0.25},
+            {"wall": "left",  "pos": 0.75},
+            {"wall": "right", "pos": 0.25},
+            {"wall": "right", "pos": 0.75},
+        ],
+    }
+
+
+def render_3d_building(d, layout=None, height=470):
+    """Renders an interactive Three.js 3D house matching the uploaded Floor Plan layout."""
     cfg = {
-        "L": max(4.0, float(d.get("bldg_L") or 0.0)),
-        "B": max(4.0, float(d.get("bldg_B") or 0.0)),
+        "L": max(4.0, float(d.get("bldg_L") or 7.4)),
+        "B": max(4.0, float(d.get("bldg_B") or 8.6)),
         "t": max(0.15, float(d.get("outer_t") or 0.23)),
         "pl_h": max(0.30, float(d.get("plinth_h") or 0.60)),
         "h": max(2.40, float(d.get("super_h") or 3.00)),
         "sd": max(0.10, float(d.get("slab_d") or 0.12)),
         "pt": max(0.10, float(d.get("parapet_t") or 0.15)),
         "ph": max(0.0, float(d.get("parapet_h") or 0.60)),
-        "nd": int(d.get("n_doors") or 1),
         "dw": max(0.8, float(d.get("door_w") or 1.0)),
         "dh": max(1.8, float(d.get("door_h") or 2.1)),
-        "nw": int(d.get("n_windows") or 2),
         "ww": max(0.8, float(d.get("win_w") or 1.2)),
         "wh": max(0.8, float(d.get("win_h") or 1.2)),
-        "has_data": bool(float(d.get("bldg_L") or 0) > 0 or float(d.get("tot_cl") or 0) > 0 or float(d.get("floor_area") or 0) > 0),
+        "layout": layout if (layout and layout.get("rooms")) else _default_layout(),
     }
 
     html = f"""<!DOCTYPE html>
@@ -44,24 +112,22 @@ def render_3d_building(d, height=460):
 <body>
 <div id="c"></div>
 <div id="bar">
-  <button id="btnRoof" class="alt">Hide Roof</button>
+  <button id="btnRoof" class="alt">Show Roof</button>
   <button id="btnSpin">Pause Spin</button>
   <button id="btnReset">Reset View</button>
 </div>
-
 <script type="importmap">
-{{
-  "imports": {{
-    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
-    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
-  }}
-}}
+{{"imports": {{
+  "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+}}}}
 </script>
 <script type="module">
 import * as THREE from 'three';
 import {{ OrbitControls }} from 'three/addons/controls/OrbitControls.js';
 
 const cfg = {json.dumps(cfg)};
+const {{ L, B, t, pl_h, h, sd, pt, ph, dw, dh, ww, wh, layout }} = cfg;
 const container = document.getElementById('c');
 const scene = new THREE.Scene();
 scene.background = new THREE.Color('#0f1f38');
@@ -71,28 +137,20 @@ const renderer = new THREE.WebGLRenderer({{ antialias: true }});
 renderer.setSize(container.clientWidth, container.clientHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 container.appendChild(renderer.domElement);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
-controls.dampingFactor = 0.08;
 controls.autoRotate = true;
-controls.autoRotateSpeed = 1.2;
+controls.autoRotateSpeed = 1.0;
 controls.maxPolarAngle = Math.PI / 2 - 0.04;
 
-// Lighting
-scene.add(new THREE.AmbientLight(0xdce8ff, 0.75));
-const sun = new THREE.DirectionalLight(0xfff4e0, 1.35);
-sun.position.set(14, 20, 12);
+scene.add(new THREE.AmbientLight(0xdce8ff, 0.8));
+const sun = new THREE.DirectionalLight(0xfff4e0, 1.3);
+sun.position.set(14, 22, 14);
 sun.castShadow = true;
-sun.shadow.mapSize.set(1024, 1024);
 scene.add(sun);
-const rim = new THREE.DirectionalLight(0x6da8ff, 0.45);
-rim.position.set(-12, 8, -10);
-scene.add(rim);
 
-// Ground + grid
 const ground = new THREE.Mesh(
   new THREE.PlaneGeometry(60, 60),
   new THREE.MeshStandardMaterial({{ color: '#1b2d45', roughness: 0.95 }})
@@ -100,22 +158,17 @@ const ground = new THREE.Mesh(
 ground.rotation.x = -Math.PI / 2;
 ground.receiveShadow = true;
 scene.add(ground);
-const grid = new THREE.GridHelper(32, 32, '#2d4a73', '#1d3252');
-grid.position.y = 0.01;
-scene.add(grid);
+scene.add(new THREE.GridHelper(32, 32, '#2d4a73', '#1d3252'));
 
-// Materials
 const mPlinth = new THREE.MeshStandardMaterial({{ color: '#5c6773', roughness: 0.9 }});
-const mWall   = new THREE.MeshStandardMaterial({{ color: '#efe9dd', roughness: 0.75 }});
-const mWallIn = new THREE.MeshStandardMaterial({{ color: '#d8d2c5', roughness: 0.8 }});
-const mFloor  = new THREE.MeshStandardMaterial({{ color: '#c2a88d', roughness: 0.65 }});
+const mWall   = new THREE.MeshStandardMaterial({{ color: '#f2ece1', roughness: 0.72 }});
+const mWallIn = new THREE.MeshStandardMaterial({{ color: '#dfd8cb', roughness: 0.78 }});
 const mSlab   = new THREE.MeshStandardMaterial({{ color: '#9aa5b1', roughness: 0.8 }});
-const mPara   = new THREE.MeshStandardMaterial({{ color: '#e5ddd0', roughness: 0.75 }});
-const mGlass  = new THREE.MeshStandardMaterial({{ color: '#5eb5ff', metalness: 0.4, roughness: 0.15, transparent: true, opacity: 0.75 }});
+const mGlass  = new THREE.MeshStandardMaterial({{ color: '#4da8ff', metalness: 0.4, roughness: 0.15, transparent: true, opacity: 0.8 }});
 const mFrame  = new THREE.MeshStandardMaterial({{ color: '#2b3645', roughness: 0.5 }});
 const mDoor   = new THREE.MeshStandardMaterial({{ color: '#7a4b2a', roughness: 0.65 }});
+const roomColors = ['#c9b296', '#b8c4cf', '#d4c3a3', '#b9cbb8', '#cbb8c9'];
 
-const {{ L, B, t, pl_h, h, sd, pt, ph, dw, dh, ww, wh }} = cfg;
 const house = new THREE.Group();
 scene.add(house);
 
@@ -128,83 +181,119 @@ function box(w, ht, d, mat, x, y, z, target=house) {{
   return mesh;
 }}
 
-// Plinth / basement
+function labelSprite(text, x, y, z) {{
+  const cvs = document.createElement('canvas');
+  cvs.width = 256; cvs.height = 64;
+  const ctx = cvs.getContext('2d');
+  ctx.fillStyle = 'rgba(15,31,56,0.78)';
+  ctx.fillRect(8, 8, 240, 48);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 26px system-ui';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 128, 33);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({{ map: new THREE.CanvasTexture(cvs) }}));
+  sp.position.set(x, y, z);
+  sp.scale.set(2.3, 0.58, 1);
+  house.add(sp);
+}}
+
+const toX = (nx) => -L / 2 + nx * L;
+const toZ = (ny) => -B / 2 + ny * B;
+
+// Plinth
 box(L + 0.16, pl_h, B + 0.16, mPlinth, 0, pl_h / 2, 0);
-// Interior floor slab
-box(L - 2 * t, 0.04, B - 2 * t, mFloor, 0, pl_h + 0.02, 0);
 
-// Outer walls (4 sides)
+// Outer walls
 const wy = pl_h + h / 2;
-box(L, h, t, mWall, 0, wy, B / 2 - t / 2);       // front
-box(L, h, t, mWall, 0, wy, -B / 2 + t / 2);      // back
-box(t, h, B - 2 * t, mWall, -L / 2 + t / 2, wy, 0); // left
-box(t, h, B - 2 * t, mWall, L / 2 - t / 2, wy, 0);  // right
+box(L, h, t, mWall, 0, wy, B / 2 - t / 2);
+box(L, h, t, mWall, 0, wy, -B / 2 + t / 2);
+box(t, h, B - 2 * t, mWall, -L / 2 + t / 2, wy, 0);
+box(t, h, B - 2 * t, mWall, L / 2 - t / 2, wy, 0);
 
-// Simple interior partition walls (gives 3D floor-plan room look!)
-box(t * 0.75, h, B - 2 * t, mWallIn, -L * 0.08, wy, 0);
-box(L * 0.58 - t, h, t * 0.75, mWallIn, L * 0.21, wy, -B * 0.08);
+// Rooms: floors, labels, and auto interior partition walls!
+const rooms = layout.rooms || [];
+rooms.forEach((r, idx) => {{
+  const rw = Math.max(0.5, (r.x2 - r.x1) * (L - 2 * t));
+  const rd = Math.max(0.5, (r.y2 - r.y1) * (B - 2 * t));
+  const cx = -(L - 2 * t) / 2 + ((r.x1 + r.x2) / 2) * (L - 2 * t);
+  const cz = -(B - 2 * t) / 2 + ((r.y1 + r.y2) / 2) * (B - 2 * t);
+  box(rw, 0.05, rd, new THREE.MeshStandardMaterial({{ color: roomColors[idx % roomColors.length], roughness: 0.7 }}), cx, pl_h + 0.025, cz);
+  labelSprite(r.name || 'ROOM', cx, pl_h + 0.65, cz);
 
-// Door on front wall
-function addDoor(x, z, rotY=0) {{
+  const ptIn = t * 0.72;
+  if (r.x2 < 0.96) box(ptIn, h, rd, mWallIn, toX(r.x2), wy, cz);
+  if (r.y2 < 0.96) box(rw, h, ptIn, mWallIn, cx, wy, toZ(r.y2));
+}});
+
+// Interior door markers
+(layout.int_doors || []).forEach((id) => {{
+  const dx = toX((id.x1 + id.x2) / 2);
+  const dz = toZ((id.y1 + id.y2) / 2);
+  const horiz = Math.abs(id.x2 - id.x1) >= Math.abs(id.y2 - id.y1);
+  box(horiz ? dw : t + 0.04, dh, horiz ? t + 0.04 : dw, mDoor, dx, pl_h + dh / 2, dz);
+}});
+
+// Exterior doors + steps
+(layout.ext_doors || []).forEach((ed) => {{
   const g = new THREE.Group();
-  g.position.set(x, pl_h, z);
-  g.rotation.y = rotY;
-  const f = new THREE.Mesh(new THREE.BoxGeometry(dw + 0.12, dh + 0.08, t + 0.05), mFrame);
-  f.position.y = dh / 2;
-  g.add(f);
-  const p = new THREE.Mesh(new THREE.BoxGeometry(dw, dh, t + 0.08), mDoor);
-  p.position.y = dh / 2;
-  g.add(p);
+  let x = 0, z = 0, rot = 0, sx = 0, sz = 0;
+  if (ed.wall === 'front') {{ x = toX(ed.pos); z = B / 2 - t / 2; rot = 0; sx = x; sz = B / 2; }}
+  else if (ed.wall === 'back') {{ x = toX(ed.pos); z = -B / 2 + t / 2; rot = Math.PI; sx = x; sz = -B / 2; }}
+  else if (ed.wall === 'left') {{ x = -L / 2 + t / 2; z = toZ(ed.pos); rot = -Math.PI / 2; sx = -L / 2; sz = z; }}
+  else {{ x = L / 2 - t / 2; z = toZ(ed.pos); rot = Math.PI / 2; sx = L / 2; sz = z; }}
+  g.position.set(x, pl_h, z); g.rotation.y = rot;
+  const f = new THREE.Mesh(new THREE.BoxGeometry(dw + 0.14, dh + 0.08, t + 0.06), mFrame); f.position.y = dh / 2; g.add(f);
+  const p = new THREE.Mesh(new THREE.BoxGeometry(dw, dh, t + 0.09), mDoor); p.position.y = dh / 2; g.add(p);
   house.add(g);
-}}
-addDoor(-L * 0.22, B / 2 - t / 2, 0);
+  if (ed.has_steps) {{
+    const sg = new THREE.Group();
+    sg.position.set(sx, 0, sz); sg.rotation.y = rot;
+    box(dw + 0.45, pl_h * 0.55, 0.55, mPlinth, 0, pl_h * 0.275, 0.27, sg);
+    box(dw + 0.45, pl_h * 0.28, 0.35, mPlinth, 0, pl_h * 0.14, 0.72, sg);
+    house.add(sg);
+  }}
+}});
 
-// Entry steps
-box(dw + 0.5, pl_h * 0.5, 0.55, mPlinth, -L * 0.22, pl_h * 0.25, B / 2 + 0.27);
-box(dw + 0.5, pl_h * 0.25, 0.35, mPlinth, -L * 0.22, pl_h * 0.125, B / 2 + 0.72);
-
-// Windows on walls
-function addWindow(x, z, rotY=0) {{
+// Windows
+(layout.windows || []).forEach((w) => {{
   const g = new THREE.Group();
-  g.position.set(x, pl_h + 0.9 + wh / 2, z);
-  g.rotation.y = rotY;
-  g.add(new THREE.Mesh(new THREE.BoxGeometry(ww + 0.12, wh + 0.12, t + 0.05), mFrame));
-  g.add(new THREE.Mesh(new THREE.BoxGeometry(ww, wh, t + 0.08), mGlass));
+  let x = 0, z = 0, rot = 0;
+  if (w.wall === 'front') {{ x = toX(w.pos); z = B / 2 - t / 2; rot = 0; }}
+  else if (w.wall === 'back') {{ x = toX(w.pos); z = -B / 2 + t / 2; rot = 0; }}
+  else if (w.wall === 'left') {{ x = -L / 2 + t / 2; z = toZ(w.pos); rot = Math.PI / 2; }}
+  else {{ x = L / 2 - t / 2; z = toZ(w.pos); rot = Math.PI / 2; }}
+  g.position.set(x, pl_h + 0.9 + wh / 2, z); g.rotation.y = rot;
+  g.add(new THREE.Mesh(new THREE.BoxGeometry(ww + 0.12, wh + 0.12, t + 0.06), mFrame));
+  g.add(new THREE.Mesh(new THREE.BoxGeometry(ww, wh, t + 0.09), mGlass));
   house.add(g);
-}}
-addWindow(L * 0.22, B / 2 - t / 2, 0);
-addWindow(-L * 0.22, -B / 2 + t / 2, 0);
-addWindow(L * 0.22, -B / 2 + t / 2, 0);
-addWindow(-L / 2 + t / 2, 0, Math.PI / 2);
-addWindow(L / 2 - t / 2, 0, Math.PI / 2);
+}});
 
-// Roof group (toggleable for cutaway view!)
+// Roof cutaway (hidden by default so you see inside rooms immediately!)
 const roofGroup = new THREE.Group();
 const ry = pl_h + h + sd / 2;
 box(L + 0.12, sd, B + 0.12, mSlab, 0, ry, 0, roofGroup);
 if (ph > 0.05) {{
   const py = pl_h + h + sd + ph / 2;
-  box(L, ph, pt, mPara, 0, py, B / 2 - pt / 2, roofGroup);
-  box(L, ph, pt, mPara, 0, py, -B / 2 + pt / 2, roofGroup);
-  box(pt, ph, B - 2 * pt, mPara, -L / 2 + pt / 2, py, 0, roofGroup);
-  box(pt, ph, B - 2 * pt, mPara, L / 2 - pt / 2, py, 0, roofGroup);
+  box(L, ph, pt, mWall, 0, py, B / 2 - pt / 2, roofGroup);
+  box(L, ph, pt, mWall, 0, py, -B / 2 + pt / 2, roofGroup);
+  box(pt, ph, B - 2 * pt, mWall, -L / 2 + pt / 2, py, 0, roofGroup);
+  box(pt, ph, B - 2 * pt, mWall, L / 2 - pt / 2, py, 0, roofGroup);
 }}
+roofGroup.visible = false;
 scene.add(roofGroup);
 
 function resetCam() {{
   const dist = Math.max(L, B) * 1.45 + 3;
-  camera.position.set(dist * 0.9, dist * 0.72, dist * 0.95);
-  controls.target.set(0, (pl_h + h) * 0.45, 0);
+  camera.position.set(dist * 0.45, dist * 0.92, dist * 0.95);
+  controls.target.set(0, (pl_h + h) * 0.35, 0);
   controls.update();
 }}
 resetCam();
 
-// Buttons
-let roofVisible = true;
 document.getElementById('btnRoof').onclick = (e) => {{
-  roofVisible = !roofVisible;
-  roofGroup.visible = roofVisible;
-  e.target.textContent = roofVisible ? 'Hide Roof' : 'Show Roof';
+  roofGroup.visible = !roofGroup.visible;
+  e.target.textContent = roofGroup.visible ? 'Hide Roof' : 'Show Roof';
 }};
 document.getElementById('btnSpin').onclick = (e) => {{
   controls.autoRotate = !controls.autoRotate;
@@ -226,5 +315,5 @@ window.addEventListener('resize', () => {{
 </script>
 </body>
 </html>"""
-
     components.html(html, height=height)
+    
