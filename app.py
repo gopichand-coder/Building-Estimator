@@ -166,7 +166,7 @@ st.markdown("""
     padding: 0.9rem 1.2rem;
     border-radius: 14px;
     color: white;
-    margin-bottom: 0.7rem;
+    margin-bottom: 0.8rem;
 }
 .hero h1 { margin: 0; font-size: 1.55rem; color: #ffffff !important; }
 .kpi-grid {
@@ -219,81 +219,85 @@ for k, v in DEFAULTS.items():
     if k not in st.session_state:
         st.session_state[k] = v
 if "page" not in st.session_state:
-    st.session_state["page"] = "📐 Input & AI"
+    st.session_state["page"] = "📋 Estimation"
 
-# --- SELECTION BOX (answer appears BELOW this box) ---
+# --- ALWAYS VISIBLE: UPLOAD PLAN & C/S (NEVER REPLACED BY ANSWERS) ---
+st.subheader("1. Upload Plan & Cross-Section (C/S)")
+u1, u2 = st.columns(2)
+with u1:
+    plan_up = st.file_uploader("Upload Floor Plan", type=["png", "jpg", "jpeg"])
+    if plan_up is not None:
+        st.session_state["plan_bytes"] = plan_up.getvalue()
+        st.session_state["plan_name"] = plan_up.name
+    if st.session_state.get("plan_bytes"):
+        st.image(st.session_state["plan_bytes"], caption="Floor Plan", use_container_width=True)
+with u2:
+    cs_up = st.file_uploader("Upload Cross-Section (C/S)", type=["png", "jpg", "jpeg"])
+    if cs_up is not None:
+        st.session_state["cs_bytes"] = cs_up.getvalue()
+        st.session_state["cs_name"] = cs_up.name
+    if st.session_state.get("cs_bytes"):
+        st.image(st.session_state["cs_bytes"], caption="Cross-Section (C/S)", use_container_width=True)
+
+api_key = st.secrets.get("GEMINI_API_KEY", "") if hasattr(st, "secrets") else ""
+if not api_key:
+    api_key = st.text_input("Gemini API Key (free from aistudio.google.com)", type="password")
+
+if st.button("✨ Auto-Extract Dimensions (AI)", use_container_width=True, type="primary"):
+    has_plan = bool(st.session_state.get("plan_bytes"))
+    has_cs = bool(st.session_state.get("cs_bytes"))
+    if not api_key:
+        st.warning("Enter your Gemini API Key first.")
+    elif not has_plan and not has_cs:
+        st.warning("Upload a Floor Plan or Cross-Section first.")
+    else:
+        plan_obj = _MemFile(st.session_state["plan_bytes"], st.session_state["plan_name"]) if has_plan else None
+        cs_obj = _MemFile(st.session_state["cs_bytes"], st.session_state["cs_name"]) if has_cs else None
+        with st.spinner("Analyzing drawings..."):
+            try:
+                ext = extract_dimensions(api_key, plan_obj, cs_obj)
+                if ext.get("outer_cl") and ext.get("cross_len"):
+                    st.session_state["tot_cl"] = round(
+                        float(ext["outer_cl"]) + float(ext["cross_len"]) + int(ext.get("n_cross", 0)) * float(ext.get("outer_t", 0.30)),
+                        2,
+                    )
+                if ext.get("n_cross") is not None:
+                    st.session_state["n_t"] = max(0, int(ext["n_cross"]) * 2)
+                for m_k, e_k in [
+                    ("outer_t", "outer_t"), ("bldg_L", "bldg_L"), ("bldg_B", "bldg_B"), ("floor_area", "floor_area"),
+                    ("trench_w", "trench_w"), ("exc_depth", "exc_depth"), ("pcc_d", "pcc_d"),
+                    ("f1_w", "f1_w"), ("f1_d", "f1_d"), ("f2_w", "s2_w"), ("f2_d", "s2_d"),
+                    ("f3_w", "s3_w"), ("f3_d", "s3_d"), ("plinth_w", "f2_w"), ("plinth_h", "plinth_h"),
+                    ("super_h", "super_h"), ("slab_d", "slab_d"), ("parapet_t", "parapet_t"), ("parapet_h", "parapet_h"),
+                    ("n_doors", "n_doors"), ("door_w", "door_w"), ("door_h", "door_h"),
+                    ("n_windows", "n_windows"), ("win_w", "win_w"), ("win_h", "win_h"),
+                ]:
+                    if e_k in ext and ext[e_k] is not None:
+                        st.session_state[m_k] = max(0, int(round(float(ext[e_k])))) if m_k.startswith("n_") else max(0.0, float(ext[e_k]))
+                st.session_state["ai_notes"] = ext.get("notes", "Extracted! Verify below.")
+                st.session_state["page"] = "📋 Estimation"
+                st.rerun()
+            except Exception as e:
+                st.error(f"Could not extract: {e}")
+
+if st.session_state.get("ai_notes"):
+    st.success(f"✅ {st.session_state['ai_notes']}")
+
+st.divider()
+
+# --- SEPARATE SELECTION BOX (ABOVE THE ANSWER) ---
 page = st.radio(
     "Navigation",
-    ["📐 Input & AI", "📋 Estimation", "🧱 Materials & Cost", "⏱️ Time Schedule"],
+    ["📐 Verify Inputs", "📋 Estimation", "🧱 Materials & Cost", "⏱️ Time Schedule"],
     horizontal=True,
     label_visibility="collapsed",
     key="page",
 )
 
-# --- CONTENT / ANSWER BELOW THE SELECTION BOX ---
-if page == "📐 Input & AI":
-    st.subheader("1. Upload Plan & Cross-Section (C/S)")
-    u1, u2 = st.columns(2)
-    with u1:
-        plan_up = st.file_uploader("Upload Floor Plan", type=["png", "jpg", "jpeg"])
-        if plan_up is not None:
-            st.session_state["plan_bytes"] = plan_up.getvalue()
-            st.session_state["plan_name"] = plan_up.name
-        if st.session_state.get("plan_bytes"):
-            st.image(st.session_state["plan_bytes"], caption="Floor Plan", use_container_width=True)
-    with u2:
-        cs_up = st.file_uploader("Upload Cross-Section (C/S)", type=["png", "jpg", "jpeg"])
-        if cs_up is not None:
-            st.session_state["cs_bytes"] = cs_up.getvalue()
-            st.session_state["cs_name"] = cs_up.name
-        if st.session_state.get("cs_bytes"):
-            st.image(st.session_state["cs_bytes"], caption="Cross-Section (C/S)", use_container_width=True)
-
-    api_key = st.secrets.get("GEMINI_API_KEY", "") if hasattr(st, "secrets") else ""
-    if not api_key:
-        api_key = st.text_input("Gemini API Key (free from aistudio.google.com)", type="password")
-
-    if st.button("✨ Auto-Extract Dimensions (AI)", use_container_width=True, type="primary"):
-        has_plan = bool(st.session_state.get("plan_bytes"))
-        has_cs = bool(st.session_state.get("cs_bytes"))
-        if not api_key:
-            st.warning("Enter your Gemini API Key first.")
-        elif not has_plan and not has_cs:
-            st.warning("Upload a Floor Plan or Cross-Section first.")
-        else:
-            plan_obj = _MemFile(st.session_state["plan_bytes"], st.session_state["plan_name"]) if has_plan else None
-            cs_obj = _MemFile(st.session_state["cs_bytes"], st.session_state["cs_name"]) if has_cs else None
-            with st.spinner("Analyzing drawings..."):
-                try:
-                    ext = extract_dimensions(api_key, plan_obj, cs_obj)
-                    if ext.get("outer_cl") and ext.get("cross_len"):
-                        st.session_state["tot_cl"] = round(
-                            float(ext["outer_cl"]) + float(ext["cross_len"]) + int(ext.get("n_cross", 0)) * float(ext.get("outer_t", 0.30)),
-                            2,
-                        )
-                    if ext.get("n_cross") is not None:
-                        st.session_state["n_t"] = max(0, int(ext["n_cross"]) * 2)
-                    for m_k, e_k in [
-                        ("outer_t", "outer_t"), ("bldg_L", "bldg_L"), ("bldg_B", "bldg_B"), ("floor_area", "floor_area"),
-                        ("trench_w", "trench_w"), ("exc_depth", "exc_depth"), ("pcc_d", "pcc_d"),
-                        ("f1_w", "f1_w"), ("f1_d", "f1_d"), ("f2_w", "s2_w"), ("f2_d", "s2_d"),
-                        ("f3_w", "s3_w"), ("f3_d", "s3_d"), ("plinth_w", "f2_w"), ("plinth_h", "plinth_h"),
-                        ("super_h", "super_h"), ("slab_d", "slab_d"), ("parapet_t", "parapet_t"), ("parapet_h", "parapet_h"),
-                        ("n_doors", "n_doors"), ("door_w", "door_w"), ("door_h", "door_h"),
-                        ("n_windows", "n_windows"), ("win_w", "win_w"), ("win_h", "win_h"),
-                    ]:
-                        if e_k in ext and ext[e_k] is not None:
-                            st.session_state[m_k] = max(0, int(round(float(ext[e_k])))) if m_k.startswith("n_") else max(0.0, float(ext[e_k]))
-                    st.session_state["ai_notes"] = ext.get("notes", "Extracted! Verify below.")
-                    st.rerun()
-                except Exception as e:
-                    st.error(f"Could not extract: {e}")
-
-    if st.session_state.get("ai_notes"):
-        st.success(f"✅ {st.session_state['ai_notes']}")
-
-    st.subheader("2. Verify Dimensions")
-    with st.expander("📏 Centre-Line & Plan Dimensions", expanded=False):
+# --- INPUT VERIFICATION (ONLY WHEN SELECTED) ---
+if page == "📐 Verify Inputs":
+    st.subheader("Verify Dimensions")
+    with st.expander("📏 Centre-Line & Plan Dimensions", expanded=True):
         c1, c2 = st.columns(2)
         c1.number_input("Total Centre-Line ΣL_c/c (m)", min_value=0.0, step=0.1, key="tot_cl")
         c2.number_input("No. of T-Junctions (n)", min_value=0, step=1, key="n_t")
@@ -358,17 +362,18 @@ else:
     s = {"grand": 0, "cost_sqft": 0, "cement": 0, "days": 0}
     est_df = mat_df = cost_df = time_df = None
 
+# --- ANSWER BELOW THE SELECTION BOX ---
 if page == "📋 Estimation":
     st.subheader("Detailed Estimation Table (Items 1–13)")
     if not has_data:
-        st.info("Upload Plan & C/S images and tap **Auto-Extract Dimensions (AI)** (or enter dimensions) to see results.")
+        st.info("Upload Plan & C/S images above and tap **Auto-Extract Dimensions (AI)** to see the answer.")
     else:
         st.dataframe(est_df, use_container_width=True, hide_index=True)
         st.download_button("⬇️ Download Estimation (CSV)", est_df.to_csv(index=False).encode(), "building_estimation.csv", "text/csv", use_container_width=True)
 
 elif page == "🧱 Materials & Cost":
     if not has_data:
-        st.info("Upload Plan & C/S images and tap **Auto-Extract Dimensions (AI)** (or enter dimensions) to see materials & cost.")
+        st.info("Upload Plan & C/S images above and tap **Auto-Extract Dimensions (AI)** to see materials & cost.")
     else:
         c1, c2 = st.columns(2)
         with c1:
@@ -383,7 +388,7 @@ elif page == "🧱 Materials & Cost":
 elif page == "⏱️ Time Schedule":
     st.subheader("Construction Time Schedule")
     if not has_data:
-        st.info("Upload Plan & C/S images and tap **Auto-Extract Dimensions (AI)** (or enter dimensions) to see time schedule.")
+        st.info("Upload Plan & C/S images above and tap **Auto-Extract Dimensions (AI)** to see time schedule.")
     else:
         st.dataframe(time_df, use_container_width=True, hide_index=True)
         st.download_button("⬇️ Download Time Schedule (CSV)", time_df.to_csv(index=False).encode(), "time_schedule.csv", "text/csv", use_container_width=True)
