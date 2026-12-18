@@ -206,8 +206,23 @@ box(L, h, t, mWall, 0, wy, -B / 2 + t / 2);
 box(t, h, B - 2 * t, mWall, -L / 2 + t / 2, wy, 0);
 box(t, h, B - 2 * t, mWall, L / 2 - t / 2, wy, 0);
 
+// Auto-stretch AI room coordinates to fill 0..1 edge-to-edge inside outer walls!
+const rawRooms = layout.rooms || [];
+let minX = 1, maxX = 0, minY = 1, maxY = 0;
+rawRooms.forEach((r) => {{
+  minX = Math.min(minX, r.x1); maxX = Math.max(maxX, r.x2);
+  minY = Math.min(minY, r.y1); maxY = Math.max(maxY, r.y2);
+}});
+const spanX = Math.max(0.05, maxX - minX);
+const spanY = Math.max(0.05, maxY - minY);
+const normRooms = rawRooms.map((r) => ({{
+  ...r,
+  x1: (r.x1 - minX) / spanX, x2: (r.x2 - minX) / spanX,
+  y1: (r.y1 - minY) / spanY, y2: (r.y2 - minY) / spanY,
+}}));
+
 // Rooms: bright floors, always-visible labels, interior partitions
-(layout.rooms || []).forEach((r, idx) => {{
+normRooms.forEach((r, idx) => {{
   const rw = Math.max(0.5, (r.x2 - r.x1) * (L - 2 * t));
   const rd = Math.max(0.5, (r.y2 - r.y1) * (B - 2 * t));
   const cx = -(L - 2 * t) / 2 + ((r.x1 + r.x2) / 2) * (L - 2 * t);
@@ -221,8 +236,10 @@ box(t, h, B - 2 * t, mWall, L / 2 - t / 2, wy, 0);
 
 // Interior doors
 (layout.int_doors || []).forEach((id) => {{
-  const dx = toX((id.x1 + id.x2) / 2);
-  const dz = toZ((id.y1 + id.y2) / 2);
+  const nx1 = (id.x1 - minX) / spanX, nx2 = (id.x2 - minX) / spanX;
+  const ny1 = (id.y1 - minY) / spanY, ny2 = (id.y2 - minY) / spanY;
+  const dx = toX((nx1 + nx2) / 2);
+  const dz = toZ((ny1 + ny2) / 2);
   const horiz = Math.abs(id.x2 - id.x1) >= Math.abs(id.y2 - id.y1);
   box(horiz ? dw : t + 0.06, dh, horiz ? t + 0.06 : dw, mDoor, dx, pl_h + dh / 2, dz);
 }});
