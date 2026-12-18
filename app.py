@@ -14,14 +14,14 @@ st.markdown("""
     padding: 0.9rem 1.2rem;
     border-radius: 14px;
     color: white;
-    margin-bottom: 0.8rem;
+    margin-bottom: 0.9rem;
 }
 .hero h1 { margin: 0; font-size: 1.55rem; color: #ffffff !important; }
 .kpi-grid {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
     gap: 0.6rem;
-    margin-top: 0.8rem;
+    margin: 0.9rem 0;
 }
 .kpi {
     background: linear-gradient(145deg, #132238, #1d3557);
@@ -35,7 +35,7 @@ st.markdown("""
 .kpi .val { font-size: 1.2rem; font-weight: 700; color: #ff9f4a; margin-top: 0.15rem; }
 div[data-testid="stRadio"] > div {
     background: #10203a;
-    padding: 0.4rem;
+    padding: 0.45rem;
     border-radius: 12px;
     border: 1px solid #2b4c7e;
 }
@@ -50,28 +50,25 @@ with h2:
     st.markdown('<div class="hero"><h1>Building Estimator</h1></div>', unsafe_allow_html=True)
 
 DEFAULTS = {
-    "tot_cl": 66.20, "n_t": 8, "n_x": 0, "outer_t": 0.30,
-    "bldg_L": 7.40, "bldg_B": 10.70, "floor_area": 62.80, "inner_perim": 70.60,
-    "trench_w": 1.20, "exc_depth": 1.40, "pcc_d": 0.30,
-    "f1_w": 0.90, "f1_d": 0.50, "f2_w": 0.60, "f2_d": 0.60, "f3_w": 0.0, "f3_d": 0.0,
-    "plinth_w": 0.45, "plinth_h": 0.60, "super_h": 3.10, "slab_d": 0.12,
-    "parapet_t": 0.10, "parapet_h": 0.60,
-    "n_doors": 5, "door_w": 1.00, "door_h": 2.10,
-    "n_windows": 6, "win_w": 1.20, "win_h": 1.20,
-    "n_w1": 1, "w1_w": 1.20, "w1_h": 0.60,
+    "tot_cl": 0.0, "n_t": 0, "n_x": 0, "outer_t": 0.0,
+    "bldg_L": 0.0, "bldg_B": 0.0, "floor_area": 0.0, "inner_perim": 0.0,
+    "trench_w": 0.0, "exc_depth": 0.0, "pcc_d": 0.0,
+    "f1_w": 0.0, "f1_d": 0.0, "f2_w": 0.0, "f2_d": 0.0, "f3_w": 0.0, "f3_d": 0.0,
+    "plinth_w": 0.0, "plinth_h": 0.0, "super_h": 0.0, "slab_d": 0.0,
+    "parapet_t": 0.0, "parapet_h": 0.0,
+    "n_doors": 0, "door_w": 0.0, "door_h": 0.0,
+    "n_windows": 0, "win_w": 0.0, "win_h": 0.0,
+    "n_w1": 0, "w1_w": 0.0, "w1_h": 0.0,
     "r_cem": 380.0, "r_snd": 1800.0, "r_agg": 1600.0, "r_brk": 9.0, "r_stl": 68.0, "r_dw": 4500.0,
     "labor_pct": 30.0, "water_pct": 12.5, "elec_pct": 7.0, "contractor_pct": 15.0,
 }
 for k, v in DEFAULTS.items():
     if k not in st.session_state:
         st.session_state[k] = v
+if "page" not in st.session_state:
+    st.session_state["page"] = "📐 Input & AI"
 
-page = st.radio(
-    "Navigation",
-    ["📐 Input & AI", "📋 Estimation", "🧱 Materials & Cost", "⏱️ Time Schedule"],
-    horizontal=True,
-    label_visibility="collapsed",
-)
+page = st.session_state["page"]
 
 if page == "📐 Input & AI":
     st.subheader("1. Upload Plan & Cross-Section (C/S)")
@@ -120,7 +117,7 @@ if page == "📐 Input & AI":
         st.success(f"✅ {st.session_state['ai_notes']}")
 
     st.subheader("2. Verify Dimensions")
-    with st.expander("📏 Centre-Line & Plan Dimensions", expanded=True):
+    with st.expander("📏 Centre-Line & Plan Dimensions", expanded=False):
         c1, c2 = st.columns(2)
         c1.number_input("Total Centre-Line ΣL_c/c (m)", min_value=0.0, step=0.1, key="tot_cl")
         c2.number_input("No. of T-Junctions (n)", min_value=0, step=1, key="n_t")
@@ -175,29 +172,44 @@ if page == "📐 Input & AI":
         c2.number_input("Contractor Margin (%)", step=0.5, key="contractor_pct")
 
 d = {k: st.session_state[k] for k in DEFAULTS}
-est_df, info = calc_notebook_estimate(d)
-mat_df, cost_df, time_df, s = calc_materials_cost_time(info, d)
+has_data = (d["tot_cl"] > 0 or d["bldg_L"] > 0 or d["floor_area"] > 0)
+
+if has_data:
+    est_df, info = calc_notebook_estimate(d)
+    mat_df, cost_df, time_df, s = calc_materials_cost_time(info, d)
+else:
+    s = {"grand": 0, "cost_sqft": 0, "cement": 0, "days": 0}
+    est_df = mat_df = cost_df = time_df = None
 
 if page == "📋 Estimation":
     st.subheader("Detailed Estimation Table (Items 1–13)")
-    st.dataframe(est_df, use_container_width=True, hide_index=True)
-    st.download_button("⬇️ Download Estimation (CSV)", est_df.to_csv(index=False).encode(), "building_estimation.csv", "text/csv", use_container_width=True)
+    if not has_data:
+        st.info("Upload Plan & C/S images and tap **Auto-Extract Dimensions (AI)** (or enter dimensions) to see results.")
+    else:
+        st.dataframe(est_df, use_container_width=True, hide_index=True)
+        st.download_button("⬇️ Download Estimation (CSV)", est_df.to_csv(index=False).encode(), "building_estimation.csv", "text/csv", use_container_width=True)
 
 elif page == "🧱 Materials & Cost":
-    c1, c2 = st.columns(2)
-    with c1:
-        st.subheader("Material Breakdown")
-        st.dataframe(mat_df, use_container_width=True, hide_index=True)
-        st.download_button("⬇️ Download Materials (CSV)", mat_df.to_csv(index=False).encode(), "materials.csv", "text/csv", use_container_width=True)
-    with c2:
-        st.subheader("Cost Abstract (₹)")
-        st.dataframe(cost_df, use_container_width=True, hide_index=True)
-        st.download_button("⬇️ Download Cost Abstract (CSV)", cost_df.to_csv(index=False).encode(), "cost_abstract.csv", "text/csv", use_container_width=True)
+    if not has_data:
+        st.info("Upload Plan & C/S images and tap **Auto-Extract Dimensions (AI)** (or enter dimensions) to see materials & cost.")
+    else:
+        c1, c2 = st.columns(2)
+        with c1:
+            st.subheader("Material Breakdown")
+            st.dataframe(mat_df, use_container_width=True, hide_index=True)
+            st.download_button("⬇️ Download Materials (CSV)", mat_df.to_csv(index=False).encode(), "materials.csv", "text/csv", use_container_width=True)
+        with c2:
+            st.subheader("Cost Abstract (₹)")
+            st.dataframe(cost_df, use_container_width=True, hide_index=True)
+            st.download_button("⬇️ Download Cost Abstract (CSV)", cost_df.to_csv(index=False).encode(), "cost_abstract.csv", "text/csv", use_container_width=True)
 
 elif page == "⏱️ Time Schedule":
     st.subheader("Construction Time Schedule")
-    st.dataframe(time_df, use_container_width=True, hide_index=True)
-    st.download_button("⬇️ Download Time Schedule (CSV)", time_df.to_csv(index=False).encode(), "time_schedule.csv", "text/csv", use_container_width=True)
+    if not has_data:
+        st.info("Upload Plan & C/S images and tap **Auto-Extract Dimensions (AI)** (or enter dimensions) to see time schedule.")
+    else:
+        st.dataframe(time_df, use_container_width=True, hide_index=True)
+        st.download_button("⬇️ Download Time Schedule (CSV)", time_df.to_csv(index=False).encode(), "time_schedule.csv", "text/csv", use_container_width=True)
 
 st.markdown(
     f"""<div class="kpi-grid">
@@ -207,5 +219,13 @@ st.markdown(
       <div class="kpi"><div class="lbl">Duration</div><div class="val">{s['days']} days</div></div>
     </div>""",
     unsafe_allow_html=True,
+)
+
+st.radio(
+    "Navigation",
+    ["📐 Input & AI", "📋 Estimation", "🧱 Materials & Cost", "⏱️ Time Schedule"],
+    horizontal=True,
+    label_visibility="collapsed",
+    key="page",
         )
-    
+        
