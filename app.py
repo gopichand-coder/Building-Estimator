@@ -410,4 +410,6 @@ st.markdown(
       <div class="kpi"><div class="lbl">Cement</div><div class="val">{s['cement']} bags</div></div>
       <div class="kpi"><div class="lbl">Duration</div><div class="val">{s['days']} days</div></div>
     </div>""",
-    unsafe_allow_html=Tru
+    unsafe_allow_html=True
+
+    
