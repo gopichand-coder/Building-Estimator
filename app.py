@@ -4,6 +4,7 @@ import pandas as pd
 import streamlit as st
 from calc_mct import calc_materials_cost_time
 from ai_reader import extract_dimensions
+from viewer3d import render_3d_building
 
 logo_path = "logo.jpg" if os.path.exists("logo.jpg") else ("logo.png" if os.path.exists("logo.png") else None)
 st.set_page_config(page_title="Building Estimator", page_icon=logo_path or "🏗️", layout="wide")
@@ -289,7 +290,7 @@ st.divider()
 # --- SEPARATE SELECTION BOX (ABOVE THE ANSWER) ---
 page = st.radio(
     "Navigation",
-    ["📐 Verify Inputs", "📋 Estimation", "🧱 Materials & Cost", "⏱️ Time Schedule"],
+    ["📐 Verify Inputs", "📋 Estimation", "🧱 Materials & Cost", "⏱️ Time Schedule", "🏠 3D View"],
     horizontal=True,
     label_visibility="collapsed",
     key="page",
@@ -394,6 +395,13 @@ elif page == "⏱️ Time Schedule":
         st.dataframe(time_df, use_container_width=True, hide_index=True)
         st.download_button("⬇️ Download Time Schedule (CSV)", time_df.to_csv(index=False).encode(), "time_schedule.csv", "text/csv", use_container_width=True)
 
+elif page == "🏠 3D View":
+    st.subheader("Interactive 3D Building View")
+    if not has_data:
+        st.info("Upload Plan & C/S images above and tap **Auto-Extract Dimensions (AI)** to see your 3D house.")
+    else:
+        render_3d_building(d)
+
 # --- SUMMARY CARDS AT THE BOTTOM ---
 st.markdown(
     f"""<div class="kpi-grid">
@@ -402,6 +410,4 @@ st.markdown(
       <div class="kpi"><div class="lbl">Cement</div><div class="val">{s['cement']} bags</div></div>
       <div class="kpi"><div class="lbl">Duration</div><div class="val">{s['days']} days</div></div>
     </div>""",
-    unsafe_allow_html=True,
-        )
-    
+    unsafe_allow_html=Tru
