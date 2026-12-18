@@ -39,13 +39,16 @@ def calc_notebook_estimate(d):
             "Units": unit,
         })
 
+    # 1. Earth work Excavation
     L1 = leff(trench_w)
     ew = L1 * trench_w * exc_d
     add("1.", "Earth work Excavation", 1, L1, trench_w, exc_d, ew, f"{ew:.2f}", "m³")
 
+    # 2. CC (1:5:10) Bed for foundation
     pcc = L1 * trench_w * pcc_d
     add("2.", "CC (1:5:10) Bed for foundation", 1, L1, trench_w, pcc_d, pcc, f"{pcc:.2f}", "m³")
 
+    # 3. RR masonry with cm (1:4) footings
     steps = [("1st footing", f1w, f1d), ("2nd footing", f2w, f2d), ("3rd footing", f3w, f3d)]
     active = [(lbl, w, dp) for lbl, w, dp in steps if w > 0 and dp > 0]
     rr_tot = sum(leff(w) * w * dp for _, w, dp in active)
@@ -57,10 +60,12 @@ def calc_notebook_estimate(d):
         desc = f"RR masonry with cm (1:4) for {lbl}" if idx == 0 else f"for {lbl}"
         add(sn, desc, 1, Ls, w, dp, q, f"{rr_tot:.2f}" if is_last else "", "m³")
 
+    # 4. BM with cm (1:5) for Basement with sand filling
     L4 = leff(pl_w)
     pl_bm = L4 * pl_w * pl_h
     add("4.", "BM with cm (1:5) for Basement with sand filling", 1, L4, pl_w, pl_h, pl_bm, f"{pl_bm:.2f}", "m³")
 
+    # 5. Brick Masonry with cm (1:5) for SuperStructure
     L5 = leff(ot)
     sup_g = L5 * ot * sh
     d_v = -nd * dw * ot * dh
@@ -75,15 +80,19 @@ def calc_notebook_estimate(d):
         add("", "Window (W1)", nw1, w1w, ot, w1h, w1_v, "", "m³")
     rows[-1]["Total Quantity"] = f"{sup_net:.2f}"
 
+    # 6. RCC (1:1.5:3) Slab
     rcc = bL * bB * sd
     add("6.", f"RCC (1:1.5:3) Slab with {int(round(sd*1000))}mm thickness", 1, bL, bB, sd, rcc, f"{rcc:.2f}", "m³")
 
+    # 7. Brick Masonry with cm (1:6) for parapet wall
     par_L = round(2 * ((bL - pt) + (bB - pt)), 2) if (pt > 0 and prh > 0) else 0.0
     par_v = par_L * pt * prh
     add("7.", "Brick Masonry with cm (1:6) for parapet wall", 1, par_L, pt, prh, par_v, f"{par_v:.2f}", "m³")
 
+    # 8. Ceiling plastering with cm (1:3)
     add("8.", "Ceiling plastering with cm (1:3)", 1, "-", "-", "-", fa, f"{fa:.2f}", "m²")
 
+    # 9. Internal wall plastering (area only deduction)
     int_g = in_p * sh
     d_a = -nd * dw * dh
     w_a = -nw * ww * wh
@@ -97,6 +106,7 @@ def calc_notebook_estimate(d):
         add("", "Window (W1)", nw1, w1w, "-", w1h, w1_a, "", "m²")
     rows[-1]["Total Quantity"] = f"{int_net:.2f}"
 
+    # 10. External wall plastering (exterior openings area only)
     ext_p = round(2 * (bL + bB), 2)
     ext_h = round(sh + sd + prh, 2)
     ext_g = ext_p * ext_h
@@ -108,25 +118,9 @@ def calc_notebook_estimate(d):
         add("", "Window (W1)", nw1, w1w, "-", w1h, w1_a, "", "m²")
     rows[-1]["Total Quantity"] = f"{ext_net:.2f}"
 
+    # 11. Flooring with cm (1:3:6)
     add("11.", "Flooring with cm (1:3:6)", 1, "-", "-", "-", fa, f"{fa:.2f}", "m²")
 
-    par_in_L = round(2 * ((bL - 2 * pt) + (bB - 2 * pt)), 2) if (pt > 0 and prh > 0) else 0.0
-    par_in_H = round(prh + pt, 2)
-    par_in_a = par_in_L * par_in_H
-    add("12.", "Plastering with cm (1:5) for Inside of parapet wall", 1, par_in_L, "-", par_in_H, par_in_a, f"{par_in_a:.2f}", "m²")
-
-    wpc_L, wpc_B = round(bL - 2 * pt, 2), round(bB - 2 * pt, 2)
-    wpc_a = max(0.0, wpc_L * wpc_B)
-    add("13.", "Weather proof course top of with cm (1:3) roof slab", 1, wpc_L, wpc_B, "-", wpc_a, f"{wpc_a:.2f}", "m²")
-
-    info = dict(
-        ew=ew, pcc=pcc, rr=rr_tot, pl_bm=pl_bm, sup_net=sup_net,
-        rcc=rcc, par_v=par_v, fa=fa, int_net=int_net, ext_net=ext_net,
-        par_in_a=par_in_a, wpc_a=wpc_a,
-        op_a=abs(d_a + w_a + w1_a),
-        steel_kg=round(rcc * 0.015 * 7850),
-        sand_fill=round(fa * pl_h * 0.90, 2),
-        bL=bL, bB=bB,
-    )
-    return pd.DataFrame(rows), info
+    # 12. Plastering inside of parapet wall
+    par_in_L = round(2 * ((bL - 2 * pt) + (bB - 2 * pt)), 
     
