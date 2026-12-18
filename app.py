@@ -356,4 +356,52 @@ if page == "📐 Verify Inputs":
 d = {k: st.session_state[k] for k in DEFAULTS}
 has_data = (d["tot_cl"] > 0 or d["bldg_L"] > 0 or d["floor_area"] > 0)
 
-            
+if has_data:
+    est_df, info = calc_notebook_estimate(d)
+    mat_df, cost_df, time_df, s = calc_materials_cost_time(info, d)
+else:
+    s = {"grand": 0, "cost_sqft": 0, "cement": 0, "days": 0}
+    est_df = mat_df = cost_df = time_df = None
+
+# --- ANSWER BELOW THE SELECTION BOX ---
+if page == "📋 Estimation":
+    st.subheader("Detailed Estimation Table (Items 1–13)")
+    if not has_data:
+        st.info("Upload Plan & C/S images above and tap **Auto-Extract Dimensions (AI)** to see the answer.")
+    else:
+        st.dataframe(est_df, use_container_width=True, hide_index=True)
+        st.download_button("⬇️ Download Estimation (CSV)", est_df.to_csv(index=False).encode(), "building_estimation.csv", "text/csv", use_container_width=True)
+
+elif page == "🧱 Materials & Cost":
+    if not has_data:
+        st.info("Upload Plan & C/S images above and tap **Auto-Extract Dimensions (AI)** to see materials & cost.")
+    else:
+        c1, c2 = st.columns(2)
+        with c1:
+            st.subheader("Material Breakdown")
+            st.dataframe(mat_df, use_container_width=True, hide_index=True)
+            st.download_button("⬇️ Download Materials (CSV)", mat_df.to_csv(index=False).encode(), "materials.csv", "text/csv", use_container_width=True)
+        with c2:
+            st.subheader("Cost Abstract (₹)")
+            st.dataframe(cost_df, use_container_width=True, hide_index=True)
+            st.download_button("⬇️ Download Cost Abstract (CSV)", cost_df.to_csv(index=False).encode(), "cost_abstract.csv", "text/csv", use_container_width=True)
+
+elif page == "⏱️ Time Schedule":
+    st.subheader("Construction Time Schedule")
+    if not has_data:
+        st.info("Upload Plan & C/S images above and tap **Auto-Extract Dimensions (AI)** to see time schedule.")
+    else:
+        st.dataframe(time_df, use_container_width=True, hide_index=True)
+        st.download_button("⬇️ Download Time Schedule (CSV)", time_df.to_csv(index=False).encode(), "time_schedule.csv", "text/csv", use_container_width=True)
+
+# --- SUMMARY CARDS AT THE BOTTOM ---
+st.markdown(
+    f"""<div class="kpi-grid">
+      <div class="kpi"><div class="lbl">Grand Total</div><div class="val">₹{s['grand']:,.0f}</div></div>
+      <div class="kpi"><div class="lbl">Cost / sq.ft</div><div class="val">₹{s['cost_sqft']:,.0f}</div></div>
+      <div class="kpi"><div class="lbl">Cement</div><div class="val">{s['cement']} bags</div></div>
+      <div class="kpi"><div class="lbl">Duration</div><div class="val">{s['days']} days</div></div>
+    </div>""",
+    unsafe_allow_html=True,
+        )
+    
