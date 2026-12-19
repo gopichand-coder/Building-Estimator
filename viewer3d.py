@@ -6,37 +6,47 @@ import streamlit.components.v1 as components
 from PIL import Image
 
 
-def extract_3d_layout(api_key, plan_bytes, bldg_L=7.4, bldg_B=8.6):
-    """Uses Gemini to read exact room layout, true rectangular dimensions (total_L, total_B), doors, and windows."""
+def extract_3d_layout(api_key, plan_bytes, bldg_L=7.4, bldg_B=10.5):
+    """Uses Gemini to read exact room layout, true orientation, rectangular size, doors, and windows."""
     from google import genai
     from google.genai import types
 
     img = Image.open(io.BytesIO(plan_bytes)).convert("RGB")
-    prompt = """Analyze this architectural floor plan image and return ONLY valid JSON describing the EXACT building shape, proportions, rooms, doors, and windows:
+    prompt = """Analyze this floor plan image and return ONLY valid JSON matching the EXACT orientation and proportions of the drawing:
 {
-  "total_L": 7.4,
-  "total_B": 10.7,
+  "total_L": 7.2,
+  "total_B": 10.3,
   "rooms": [
-    {"name": "KITCHEN", "x1": 0.0, "y1": 0.0, "x2": 0.48, "y2": 0.48}
+    {"name": "Kitchen", "x1": 0.0, "y1": 0.0, "x2": 0.54, "y2": 0.51}
   ],
   "ext_doors": [
-    {"wall": "front", "pos": 0.25, "has_steps": true}
+    {"wall": "front", "pos": 0.38, "has_steps": true}
   ],
   "int_doors": [
-    {"x1": 0.25, "y1": 0.48, "x2": 0.38, "y2": 0.48}
+    {"x1": 0.54, "y1": 0.28, "x2": 0.54, "y2": 0.38}
   ],
   "windows": [
-    {"wall": "back", "pos": 0.25},
-    {"wall": "left", "pos": 0.25}
+    {"wall": "back", "pos": 0.27},
+    {"wall": "left", "pos": 0.25},
+    {"wall": "right", "pos": 0.16}
   ]
 }
-Rules:
-- total_L = total building OUTER width (left-to-right) in meters, calculated from the room sizes + wall thicknesses on the plan.
-- total_B = total building OUTER depth (top/back-to-bottom/front) in meters, calculated from the room sizes + wall thicknesses on the plan.
-- Do NOT make total_L and total_B equal unless the plan is truly square. Keep the exact rectangular ratio!
-- All room x1, y1, x2, y2 are normalized from 0.0 to 1.0 across the building footprint (left=0, right=1, back/top=0, front/bottom=1).
-- Every int_door must lie strictly ON the shared wall line between two rooms (same y for horizontal wall, same x for vertical wall).
-- Return ONLY the JSON object, no markdown or extra text."""
+CRITICAL RULES:
+1. DO NOT ROTATE THE PLAN:
+   - x=0.0 is the LEFT edge of the drawing, x=1.0 is the RIGHT edge.
+   - y=0.0 is the TOP (back) edge of the drawing, y=1.0 is the BOTTOM (front) edge.
+   - If rooms are stacked vertically in a LEFT column and a RIGHT column, keep them in LEFT and RIGHT columns (do NOT turn them into horizontal rows!).
+2. Exact OUTER building dimensions in meters:
+   - total_L = sum of room widths LEFT-TO-RIGHT + wall thicknesses (e.g. 0.23m outer, 0.15m inner).
+   - total_B = sum of room depths TOP-TO-BOTTOM + wall thicknesses (e.g. 0.23m outer, 0.15m inner).
+   - Check the tallest column to compute total_B accurately. Keep the exact portrait/landscape ratio!
+3. Every room's (x1, y1, x2, y2) must reflect its real position and relative size on the drawing (0.0 to 1.0).
+4. Doors (markings labeled D):
+   - ext_doors: ONLY outer wall doors (wall = "front" | "back" | "left" | "right", pos = 0.0..1.0 along that wall).
+   - int_doors: ONLY interior partition wall doors between two rooms. Place each door ONCE on the exact shared wall line (same x for vertical wall, same y for horizontal wall). No duplicates!
+5. Windows (markings labeled W, W1, V):
+   - Place each window on its correct outer wall ("front" | "back" | "left" | "right") and exact pos (0.0..1.0).
+6. Return ONLY the JSON object, no markdown or extra text."""
 
     client = genai.Client(api_key=api_key)
     resp = client.models.generate_content(
@@ -57,9 +67,8 @@ def render_3d_building(d, layout=None, height=470):
         st.info("Tap **✨ Generate 3D from Uploaded Plan (AI)** above to build the 3D model for your uploaded plan.")
         return
 
-    # Use true rectangular L & B from the 3D layout if available, else fall back to verified inputs
-    L_val = float(layout.get("total_L") or d.get("bldg_L") or 7.4)
-    B_val = float(layout.get("total_B") or d.get("bldg_B") or 8.6)
+    L_val = float(layout.get("total_L") or d.get("bldg_L") or 7.2)
+    B_val = float(layout.get("total_B") or d.get("bldg_B") or 10.3)
 
     cfg = {
         "L": max(3.5, L_val),
@@ -70,7 +79,7 @@ def render_3d_building(d, layout=None, height=470):
         "sd": max(0.10, float(d.get("slab_d") or 0.12)),
         "pt": max(0.10, float(d.get("parapet_t") or 0.15)),
         "ph": max(0.0, float(d.get("parapet_h") or 0.60)),
-        "dw": max(0.8, min(1.2, float(d.get("door_w") or 1.0))),
+        "dw": max(0.8, min(1.1, float(d.get("door_w") or 1.0))),
         "dh": max(1.8, float(d.get("door_h") or 2.1)),
         "ww": max(0.8, float(d.get("win_w") or 1.2)),
         "wh": max(0.8, float(d.get("win_h") or 1.2)),
@@ -90,7 +99,7 @@ def render_3d_building(d, layout=None, height=470):
   }}
   #dims {{
     position: absolute; top: 8px; left: 8px;
-    background: rgba(11,44,107,0.85); color: #fff; border: 1px solid #ff9f4a;
+    background: rgba(11,44,107,0.88); color: #fff; border: 1px solid #ff9f4a;
     border-radius: 6px; padding: 4px 8px; font-size: 11px; font-weight: 600;
   }}
   button {{
@@ -135,7 +144,6 @@ controls.enableDamping = true;
 controls.autoRotate = false;
 controls.maxPolarAngle = Math.PI / 2 - 0.04;
 
-// Bright even architectural lighting
 scene.add(new THREE.HemisphereLight(0xffffff, 0x3b4f6b, 1.25));
 const sun = new THREE.DirectionalLight(0xfff5e6, 0.9);
 sun.position.set(12, 22, 16);
@@ -185,7 +193,7 @@ function labelSprite(text, x, y, z) {{
   const mat = new THREE.SpriteMaterial({{ map: new THREE.CanvasTexture(cvs), depthTest: false }});
   const sp = new THREE.Sprite(mat);
   sp.position.set(x, y, z);
-  sp.scale.set(2.1, 0.52, 1);
+  sp.scale.set(2.0, 0.5, 1);
   sp.renderOrder = 99;
   house.add(sp);
 }}
@@ -203,7 +211,7 @@ box(L, h, t, mWall, 0, wy, -B / 2 + t / 2);
 box(t, h, B - 2 * t, mWall, -L / 2 + t / 2, wy, 0);
 box(t, h, B - 2 * t, mWall, L / 2 - t / 2, wy, 0);
 
-// Auto-stretch AI room coordinates cleanly to fill 0..1 inside outer walls
+// Normalize room bounds to fill 0..1 cleanly without rotating
 const rawRooms = layout.rooms || [];
 let minX = 1, maxX = 0, minY = 1, maxY = 0;
 rawRooms.forEach((r) => {{
@@ -218,7 +226,7 @@ const normRooms = rawRooms.map((r) => ({{
   y1: (r.y1 - minY) / spanY, y2: (r.y2 - minY) / spanY,
 }}));
 
-// Collect interior wall lines so interior doors can snap flush onto them
+// Collect interior wall lines (deduped) so doors snap cleanly
 const vWalls = [];
 const hWalls = [];
 const ptIn = t * 0.72;
@@ -230,32 +238,45 @@ normRooms.forEach((r, idx) => {{
   const cz = -(B - 2 * t) / 2 + ((r.y1 + r.y2) / 2) * (B - 2 * t);
   box(rw, 0.06, rd, new THREE.MeshStandardMaterial({{ color: roomColors[idx % roomColors.length], roughness: 0.7 }}), cx, pl_h + 0.03, cz);
   labelSprite(r.name || 'ROOM', cx, pl_h + 1.0, cz);
-  if (r.x2 < 0.96) {{ box(ptIn, h, rd, mWallIn, toX(r.x2), wy, cz); vWalls.push(r.x2); }}
-  if (r.y2 < 0.96) {{ box(rw, h, ptIn, mWallIn, cx, wy, toZ(r.y2)); hWalls.push(r.y2); }}
+  if (r.x2 < 0.95) {{
+    box(ptIn, h, rd, mWallIn, toX(r.x2), wy, cz);
+    if (!vWalls.some(v => Math.abs(v - r.x2) < 0.04)) vWalls.push(r.x2);
+  }}
+  if (r.y2 < 0.95) {{
+    box(rw, h, ptIn, mWallIn, cx, wy, toZ(r.y2));
+    if (!hWalls.some(v => Math.abs(v - r.y2) < 0.04)) hWalls.push(r.y2);
+  }}
 }});
 
-// Helper: snap value to nearest wall line
 function snapNearest(val, list) {{
   if (!list.length) return val;
   return list.reduce((best, cur) => Math.abs(cur - val) < Math.abs(best - val) ? cur : best, list[0]);
 }}
 
-// Interior doors snapped flush onto nearest partition wall (never floating!)
+// Interior doors: snap flush to nearest wall & deduplicate overlapping doors
+const placedDoors = [];
 (layout.int_doors || []).forEach((id) => {{
   const nx1 = Math.max(0.05, Math.min(0.95, (id.x1 - minX) / spanX));
   const nx2 = Math.max(0.05, Math.min(0.95, (id.x2 - minX) / spanX));
   const ny1 = Math.max(0.05, Math.min(0.95, (id.y1 - minY) / spanY));
   const ny2 = Math.max(0.05, Math.min(0.95, (id.y2 - minY) / spanY));
   const horiz = Math.abs(nx2 - nx1) >= Math.abs(ny2 - ny1);
+  let sx = (nx1 + nx2) / 2;
+  let sy = (ny1 + ny2) / 2;
   if (horiz && hWalls.length) {{
-    const sy = snapNearest((ny1 + ny2) / 2, hWalls);
-    const sx = Math.max(0.08, Math.min(0.92, (nx1 + nx2) / 2));
-    box(dw, dh, ptIn + 0.06, mDoor, toX(sx), pl_h + dh / 2, toZ(sy));
+    sy = snapNearest(sy, hWalls);
+    sx = Math.max(0.09, Math.min(0.91, sx));
   }} else if (!horiz && vWalls.length) {{
-    const sx = snapNearest((nx1 + nx2) / 2, vWalls);
-    const sy = Math.max(0.08, Math.min(0.92, (ny1 + ny2) / 2));
-    box(ptIn + 0.06, dh, dw, mDoor, toX(sx), pl_h + dh / 2, toZ(sy));
+    sx = snapNearest(sx, vWalls);
+    sy = Math.max(0.09, Math.min(0.91, sy));
+  }} else {{
+    return;
   }}
+  const px = toX(sx), pz = toZ(sy);
+  if (placedDoors.some(p => Math.hypot(p.x - px, p.z - pz) < dw * 0.95)) return;
+  placedDoors.push({{ x: px, z: pz }});
+  if (horiz) box(dw, dh, ptIn + 0.06, mDoor, px, pl_h + dh / 2, pz);
+  else box(ptIn + 0.06, dh, dw, mDoor, px, pl_h + dh / 2, pz);
 }});
 
 // Exterior doors + steps (flush on outer walls)
@@ -311,7 +332,7 @@ scene.add(roofGroup);
 
 function resetCam() {{
   const dist = Math.max(L, B) * 1.45 + 3;
-  camera.position.set(0, dist * 0.95, dist * 0.85);
+  camera.position.set(0, dist * 0.98, dist * 0.82);
   controls.target.set(0, (pl_h + h) * 0.35, 0);
   controls.update();
 }}
