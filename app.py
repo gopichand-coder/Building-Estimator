@@ -6,7 +6,8 @@ from calc_mct import calc_materials_cost_time
 from ai_reader import extract_dimensions
 from viewer3d import render_3d_building, extract_3d_layout
 
-logo_path = "logo.jpg" if os.path.exists("logo.jpg") else ("logo.png" if os.path.exists("logo.png") else None)
+logo_path = next((f for f in os.listdir(".") if f.lower().endswith((".jpg", ".jpeg", ".png"))), None)
+
 st.set_page_config(page_title="Building Estimator", page_icon=logo_path or "🏗️", layout="wide")
 
 
