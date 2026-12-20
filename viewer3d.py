@@ -79,7 +79,7 @@ def render_3d_building(d, layout=None, height=470):
         "sd": max(0.10, float(d.get("slab_d") or 0.12)),
         "pt": max(0.10, float(d.get("parapet_t") or 0.15)),
         "ph": max(0.0, float(d.get("parapet_h") or 0.60)),
-        "dw": max(0.8, min(1.1, float(d.get("door_w") or 1.0))),
+        "dw": max(0.8, min(1.05, float(d.get("door_w") or 1.0))),
         "dh": max(1.8, float(d.get("door_h") or 2.1)),
         "ww": max(0.8, float(d.get("win_w") or 1.2)),
         "wh": max(0.8, float(d.get("win_h") or 1.2)),
@@ -226,9 +226,8 @@ const normRooms = rawRooms.map((r) => ({{
   y1: (r.y1 - minY) / spanY, y2: (r.y2 - minY) / spanY,
 }}));
 
-// Collect interior wall lines (deduped) so doors snap cleanly
-const vWalls = [];
-const hWalls = [];
+// Store EXACT interior wall segments so doors never float in open floor
+const wallSegs = [];
 const ptIn = t * 0.72;
 
 normRooms.forEach((r, idx) => {{
@@ -239,44 +238,46 @@ normRooms.forEach((r, idx) => {{
   box(rw, 0.06, rd, new THREE.MeshStandardMaterial({{ color: roomColors[idx % roomColors.length], roughness: 0.7 }}), cx, pl_h + 0.03, cz);
   labelSprite(r.name || 'ROOM', cx, pl_h + 1.0, cz);
   if (r.x2 < 0.95) {{
-    box(ptIn, h, rd, mWallIn, toX(r.x2), wy, cz);
-    if (!vWalls.some(v => Math.abs(v - r.x2) < 0.04)) vWalls.push(r.x2);
+    const wx = toX(r.x2);
+    const z1 = -(B - 2 * t) / 2 + r.y1 * (B - 2 * t);
+    const z2 = -(B - 2 * t) / 2 + r.y2 * (B - 2 * t);
+    box(ptIn, h, rd, mWallIn, wx, wy, cz);
+    wallSegs.push({{ type: 'v', pos: wx, a: Math.min(z1, z2), b: Math.max(z1, z2) }});
   }}
   if (r.y2 < 0.95) {{
-    box(rw, h, ptIn, mWallIn, cx, wy, toZ(r.y2));
-    if (!hWalls.some(v => Math.abs(v - r.y2) < 0.04)) hWalls.push(r.y2);
+    const wz = toZ(r.y2);
+    const x1 = -(L - 2 * t) / 2 + r.x1 * (L - 2 * t);
+    const x2 = -(L - 2 * t) / 2 + r.x2 * (L - 2 * t);
+    box(rw, h, ptIn, mWallIn, cx, wy, wz);
+    wallSegs.push({{ type: 'h', pos: wz, a: Math.min(x1, x2), b: Math.max(x1, x2) }});
   }}
 }});
 
-function snapNearest(val, list) {{
-  if (!list.length) return val;
-  return list.reduce((best, cur) => Math.abs(cur - val) < Math.abs(best - val) ? cur : best, list[0]);
-}}
-
-// Interior doors: snap flush to nearest wall & deduplicate overlapping doors
+// Interior doors: snap strictly onto the CLOSEST ACTUAL wall segment (mathematically impossible to float!)
 const placedDoors = [];
 (layout.int_doors || []).forEach((id) => {{
-  const nx1 = Math.max(0.05, Math.min(0.95, (id.x1 - minX) / spanX));
-  const nx2 = Math.max(0.05, Math.min(0.95, (id.x2 - minX) / spanX));
-  const ny1 = Math.max(0.05, Math.min(0.95, (id.y1 - minY) / spanY));
-  const ny2 = Math.max(0.05, Math.min(0.95, (id.y2 - minY) / spanY));
-  const horiz = Math.abs(nx2 - nx1) >= Math.abs(ny2 - ny1);
-  let sx = (nx1 + nx2) / 2;
-  let sy = (ny1 + ny2) / 2;
-  if (horiz && hWalls.length) {{
-    sy = snapNearest(sy, hWalls);
-    sx = Math.max(0.09, Math.min(0.91, sx));
-  }} else if (!horiz && vWalls.length) {{
-    sx = snapNearest(sx, vWalls);
-    sy = Math.max(0.09, Math.min(0.91, sy));
-  }} else {{
-    return;
-  }}
-  const px = toX(sx), pz = toZ(sy);
-  if (placedDoors.some(p => Math.hypot(p.x - px, p.z - pz) < dw * 0.95)) return;
-  placedDoors.push({{ x: px, z: pz }});
-  if (horiz) box(dw, dh, ptIn + 0.06, mDoor, px, pl_h + dh / 2, pz);
-  else box(ptIn + 0.06, dh, dw, mDoor, px, pl_h + dh / 2, pz);
+  if (!wallSegs.length) return;
+  const mx = toX(((id.x1 + id.x2) / 2 - minX) / spanX);
+  const mz = toZ(((id.y1 + id.y2) / 2 - minY) / spanY);
+  let best = null, bestDist = 1e9, bx = mx, bz = mz;
+  wallSegs.forEach((s) => {{
+    let cx = mx, cz = mz;
+    const pad = Math.min(dw * 0.5 + 0.12, (s.b - s.a) * 0.45);
+    if (s.type === 'v') {{
+      cx = s.pos;
+      cz = Math.max(s.a + pad, Math.min(s.b - pad, mz));
+    }} else {{
+      cz = s.pos;
+      cx = Math.max(s.a + pad, Math.min(s.b - pad, mx));
+    }}
+    const dist = Math.hypot(cx - mx, cz - mz);
+    if (dist < bestDist) {{ bestDist = dist; best = s; bx = cx; bz = cz; }}
+  }});
+  if (!best || bestDist > 1.8) return;
+  if (placedDoors.some(p => Math.hypot(p.x - bx, p.z - bz) < dw * 0.95)) return;
+  placedDoors.push({{ x: bx, z: bz }});
+  if (best.type === 'h') box(dw, dh, ptIn + 0.08, mDoor, bx, pl_h + dh / 2, bz);
+  else box(ptIn + 0.08, dh, dw, mDoor, bx, pl_h + dh / 2, bz);
 }});
 
 // Exterior doors + steps (flush on outer walls)
