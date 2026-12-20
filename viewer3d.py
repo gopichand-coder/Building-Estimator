@@ -61,7 +61,8 @@ STRICT ACCURACY RULES:
 
     client = genai.Client(api_key=api_key)
     last_err = None
-    for model_name in ("gemini-2.5-flash", "gemini-3.5-flash-lite"):
+    for model_name in ("gemini-2.5-pro", "gemini-2.5-flash", "gemini-3.5-flash-lite"):
+        
         try:
             resp = client.models.generate_content(
                 model=model_name,
