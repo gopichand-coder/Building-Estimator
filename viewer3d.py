@@ -62,7 +62,6 @@ STRICT ACCURACY RULES:
     client = genai.Client(api_key=api_key)
     last_err = None
     for model_name in ("gemini-2.5-pro", "gemini-2.5-flash", "gemini-3.5-flash-lite"):
-        
         try:
             resp = client.models.generate_content(
                 model=model_name,
@@ -375,7 +374,7 @@ const placedOpenings = [];
   if (isMain) {{
     const kn = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.22, snap.seg.thk + 0.16), mGold);
     kn.position.set(wDoor * 0.35, dh * 0.48, 0); g.add(kn);
-    labelSprite('MAIN DOOR', snap.x, pl_h + dh + 0.45, snap.z, 'rgba(180,70,15,0.92)', '#ffd166', 1.65);
+    labelSprite('MAIN DOOR', snap.x, pl_h + dh + 0.95, snap.z, 'rgba(180,70,15,0.92)', '#ffd166', 1.65);
   }}
   house.add(g);
 }});
