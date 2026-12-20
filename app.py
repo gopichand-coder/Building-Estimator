@@ -6,8 +6,7 @@ from calc_mct import calc_materials_cost_time
 from ai_reader import extract_dimensions
 from viewer3d import render_3d_building, extract_3d_layout
 
-logo_path = next((f for f in os.listdir(".") if f.lower().endswith((".jpg", ".jpeg", ".png"))), None)
-
+logo_path = "logo.jpg" if os.path.exists("logo.jpg") else ("logo.png" if os.path.exists("logo.png") else None)
 st.set_page_config(page_title="Building Estimator", page_icon=logo_path or "🏗️", layout="wide")
 
 
@@ -197,12 +196,7 @@ div[data-testid="stRadio"] > div {
 </style>
 """, unsafe_allow_html=True)
 
-h1, h2 = st.columns([1, 6])
-with h1:
-    if logo_path:
-        st.image(logo_path, width=64)
-with h2:
-    st.markdown('<div class="hero"><h1>Building Estimator</h1><p>📐 Upload Plan → 🧱 Quantity • Materials • Cost • Schedule in Seconds</p></div>', unsafe_allow_html=True)
+st.markdown('<div class="hero"><h1>Building Estimator</h1><p>📐 Upload Plan → 🧱 Quantity • Materials • Cost • Schedule in Seconds</p></div>', unsafe_allow_html=True)
 
 # Start at ZERO until an image is extracted or dimensions are entered
 DEFAULTS = {
@@ -410,10 +404,10 @@ elif page == "🏠 3D View":
                 with st.spinner("Building 3D model from your plan..."):
                     try:
                         st.session_state["layout_3d"] = extract_3d_layout(
-                                                        api_key, st.session_state["plan_bytes"], d["bldg_L"], d["bldg_B"]
+                            api_key, st.session_state["plan_bytes"], d["bldg_L"], d["bldg_B"]
                         )
                         st.rerun()
-                    except Exception as e:
+                              except Exception as e:
                         st.error(f"3D AI read failed: {e}")
         render_3d_building(d, layout=st.session_state.get("layout_3d"))
 
@@ -427,4 +421,3 @@ st.markdown(
     </div>""",
     unsafe_allow_html=True,
 )
-
