@@ -268,35 +268,73 @@ rawRooms.forEach((r, idx) => {{
   }}
 }});
 
-// Check if a wall segment lies on the outer perimeter bordering an outdoor Porch/Balcony/Patio
-function isOutdoorPerimeterWall(x1, z1, x2, z2) {{
-  const mx = (x1 + x2) / 2, mz = (z1 + z2) / 2;
-  const onOuter = Math.abs(Math.abs(mx) - L / 2) < 0.35 || Math.abs(Math.abs(mz) - B / 2) < 0.35;
-  if (!onOuter) return false;
-  return outdoorRects.some(o => mx >= o.x1 - 0.3 && mx <= o.x2 + 0.3 && mz >= o.z1 - 0.3 && mz <= o.z2 + 0.3);
-}}
-
-// Draw ONLY real walls (convert accidental outer walls on Balcony/Porch/Patio into sleek low railings!)
+// Split an outer wall cleanly: keep solid wall for indoor rooms, low railing ONLY on outdoor edges!
 const wallSegs = [];
-rawWalls.forEach((w) => {{
-  const x1 = toX(w.x1), z1 = toZ(w.y1), x2 = toX(w.x2), z2 = toZ(w.y2);
+function addSolidWall(x1, z1, x2, z2, ext) {{
   const len = Math.hypot(x2 - x1, z2 - z1);
   if (len < 0.25) return;
   const ang = Math.atan2(z2 - z1, x2 - x1);
-  if (isOutdoorPerimeterWall(x1, z1, x2, z2)) {{
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(len, 0.12, 0.08), mRail);
-    rail.position.set((x1 + x2) / 2, pl_h + 0.85, (z1 + z2) / 2);
-    rail.rotation.y = -ang;
-    house.add(rail);
-    return;
-  }}
-  const thk = w.ext ? t : ptIn;
-  const mat = w.ext ? mWall : mWallIn;
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(len + thk * 0.5, h, thk), mat);
+  const thk = ext ? t : ptIn;
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(len + thk * 0.5, h, thk), ext ? mWall : mWallIn);
   mesh.position.set((x1 + x2) / 2, wy, (z1 + z2) / 2);
   mesh.rotation.y = -ang;
   house.add(mesh);
-  wallSegs.push({{ x1, z1, x2, z2, len, ang, thk, ext: !!w.ext }});
+  wallSegs.push({{ x1, z1, x2, z2, len, ang, thk, ext: !!ext }});
+}}
+
+function addRailing(x1, z1, x2, z2) {{
+  const len = Math.hypot(x2 - x1, z2 - z1);
+  if (len < 0.25) return;
+  const ang = Math.atan2(z2 - z1, x2 - x1);
+  const rail = new THREE.Mesh(new THREE.BoxGeometry(len, 0.12, 0.08), mRail);
+  rail.position.set((x1 + x2) / 2, pl_h + 0.85, (z1 + z2) / 2);
+  rail.rotation.y = -ang;
+  house.add(rail);
+}}
+
+function clipOuterInterval(a, b, cuts) {{
+  let solids = [[Math.min(a, b), Math.max(a, b)]];
+  const rails = [];
+  cuts.forEach(([c1, c2]) => {{
+    const next = [];
+    solids.forEach(([s1, s2]) => {{
+      const o1 = Math.max(s1, c1), o2 = Math.min(s2, c2);
+      if (o2 > o1 + 0.2) {{
+        rails.push([o1, o2]);
+        if (o1 > s1 + 0.2) next.push([s1, o1]);
+        if (s2 > o2 + 0.2) next.push([o2, s2]);
+      }} else {{
+        next.push([s1, s2]);
+      }}
+    }});
+    solids = next;
+  }});
+  return {{ solids, rails }};
+}}
+
+rawWalls.forEach((w) => {{
+  const x1 = toX(w.x1), z1 = toZ(w.y1), x2 = toX(w.x2), z2 = toZ(w.y2);
+  const horiz = Math.abs(z2 - z1) < 0.25;
+  const vert = Math.abs(x2 - x1) < 0.25;
+  if (horiz && Math.abs(Math.abs((z1 + z2) / 2) - B / 2) < 0.35 && outdoorRects.length) {{
+    const wz = (z1 + z2) / 2;
+    const cuts = outdoorRects
+      .filter(o => wz >= o.z1 - 0.35 && wz <= o.z2 + 0.35)
+      .map(o => [o.x1, o.x2]);
+    const {{ solids, rails }} = clipOuterInterval(x1, x2, cuts);
+    solids.forEach(([a, b]) => addSolidWall(a, wz, b, wz, w.ext));
+    rails.forEach(([a, b]) => addRailing(a, wz, b, wz));
+  }} else if (vert && Math.abs(Math.abs((x1 + x2) / 2) - L / 2) < 0.35 && outdoorRects.length) {{
+    const wx = (x1 + x2) / 2;
+    const cuts = outdoorRects
+      .filter(o => wx >= o.x1 - 0.35 && wx <= o.x2 + 0.35)
+      .map(o => [o.z1, o.z2]);
+    const {{ solids, rails }} = clipOuterInterval(z1, z2, cuts);
+    solids.forEach(([a, b]) => addSolidWall(wx, a, wx, b, w.ext));
+    rails.forEach(([a, b]) => addRailing(wx, a, wx, b));
+  }} else {{
+    addSolidWall(x1, z1, x2, z2, w.ext);
+  }}
 }});
 
 function snapToWall(mx, mz, preferExt=false) {{
@@ -315,7 +353,7 @@ function snapToWall(mx, mz, preferExt=false) {{
   return {{ seg: best, dist: bestDist, x: bx, z: bz }};
 }}
 
-// Doors (main entrance gets dark wood, gold handle, steps & label!)
+// Doors (main entrance gets dark wood, gold handle & MAIN DOOR badge)
 const placedOpenings = [];
 (layout.doors || []).forEach((dr) => {{
   const mx = toX((dr.x1 + dr.x2) / 2), mz = toZ((dr.y1 + dr.y2) / 2);
