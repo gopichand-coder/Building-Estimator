@@ -14,38 +14,37 @@ def extract_3d_layout(api_key, plan_bytes, bldg_L=7.4, bldg_B=10.5):
     img = Image.open(io.BytesIO(plan_bytes)).convert("RGB")
     prompt = """Analyze this floor plan image and return ONLY valid JSON matching the EXACT orientation and proportions of the drawing:
 {
-  "total_L": 7.2,
-  "total_B": 10.3,
+  "total_L": 7.4,
+  "total_B": 8.7,
   "rooms": [
-    {"name": "Kitchen", "x1": 0.0, "y1": 0.0, "x2": 0.54, "y2": 0.51}
+    {"name": "KITCHEN", "x1": 0.0, "y1": 0.0, "x2": 0.39, "y2": 0.50},
+    {"name": "BED", "x1": 0.39, "y1": 0.0, "x2": 1.0, "y2": 0.50},
+    {"name": "HALL", "x1": 0.0, "y1": 0.50, "x2": 1.0, "y2": 1.0}
   ],
   "ext_doors": [
-    {"wall": "front", "pos": 0.38, "has_steps": true}
+    {"wall": "front", "pos": 0.25, "has_steps": true}
   ],
   "int_doors": [
-    {"x1": 0.54, "y1": 0.28, "x2": 0.54, "y2": 0.38}
+    {"x1": 0.16, "y1": 0.50, "x2": 0.28, "y2": 0.50}
   ],
   "windows": [
-    {"wall": "back", "pos": 0.27},
+    {"wall": "back", "pos": 0.20},
     {"wall": "left", "pos": 0.25},
-    {"wall": "right", "pos": 0.16}
+    {"wall": "right", "pos": 0.25}
   ]
 }
 CRITICAL RULES:
 1. DO NOT ROTATE THE PLAN:
-   - x=0.0 is the LEFT edge of the drawing, x=1.0 is the RIGHT edge.
-   - y=0.0 is the TOP (back) edge of the drawing, y=1.0 is the BOTTOM (front) edge.
-   - If rooms are stacked vertically in a LEFT column and a RIGHT column, keep them in LEFT and RIGHT columns (do NOT turn them into horizontal rows!).
+   - x=0.0 is LEFT, x=1.0 is RIGHT, y=0.0 is TOP (back), y=1.0 is BOTTOM (front).
 2. Exact OUTER building dimensions in meters:
-   - total_L = sum of room widths LEFT-TO-RIGHT + wall thicknesses (e.g. 0.23m outer, 0.15m inner).
-   - total_B = sum of room depths TOP-TO-BOTTOM + wall thicknesses (e.g. 0.23m outer, 0.15m inner).
-   - Check the tallest column to compute total_B accurately. Keep the exact portrait/landscape ratio!
-3. Every room's (x1, y1, x2, y2) must reflect its real position and relative size on the drawing (0.0 to 1.0).
-4. Doors (markings labeled D):
-   - ext_doors: ONLY outer wall doors (wall = "front" | "back" | "left" | "right", pos = 0.0..1.0 along that wall).
-   - int_doors: ONLY interior partition wall doors between two rooms. Place each door ONCE on the exact shared wall line (same x for vertical wall, same y for horizontal wall). No duplicates!
-5. Windows (markings labeled W, W1, V):
-   - Place each window on its correct outer wall ("front" | "back" | "left" | "right") and exact pos (0.0..1.0).
+   - total_L = total width left-to-right + wall thicknesses.
+   - total_B = total depth top-to-bottom + wall thicknesses.
+3. Adjacent rooms MUST share exact edge coordinates (no empty gap between Kitchen and Bed, or between columns/rows).
+4. Doors:
+   - ext_doors: ONLY outer wall doors (wall = "front"|"back"|"left"|"right", pos = 0.0..1.0).
+   - int_doors: ONLY interior doors between rooms — put strictly ONE door per doorway on the exact shared wall line. No duplicates!
+5. Windows:
+   - Place each window on its correct outer wall ("front"|"back"|"left"|"right") and exact pos (0.0..1.0).
 6. Return ONLY the JSON object, no markdown or extra text."""
 
     client = genai.Client(api_key=api_key)
@@ -67,8 +66,8 @@ def render_3d_building(d, layout=None, height=470):
         st.info("Tap **✨ Generate 3D from Uploaded Plan (AI)** above to build the 3D model for your uploaded plan.")
         return
 
-    L_val = float(layout.get("total_L") or d.get("bldg_L") or 7.2)
-    B_val = float(layout.get("total_B") or d.get("bldg_B") or 10.3)
+    L_val = float(layout.get("total_L") or d.get("bldg_L") or 7.4)
+    B_val = float(layout.get("total_B") or d.get("bldg_B") or 8.7)
 
     cfg = {
         "L": max(3.5, L_val),
@@ -211,7 +210,7 @@ box(L, h, t, mWall, 0, wy, -B / 2 + t / 2);
 box(t, h, B - 2 * t, mWall, -L / 2 + t / 2, wy, 0);
 box(t, h, B - 2 * t, mWall, L / 2 - t / 2, wy, 0);
 
-// Normalize room bounds to fill 0..1 cleanly without rotating
+// Normalize room bounds to fill 0..1 cleanly & snap nearby edges together (zero gaps between rooms!)
 const rawRooms = layout.rooms || [];
 let minX = 1, maxX = 0, minY = 1, maxY = 0;
 rawRooms.forEach((r) => {{
@@ -226,34 +225,60 @@ const normRooms = rawRooms.map((r) => ({{
   y1: (r.y1 - minY) / spanY, y2: (r.y2 - minY) / spanY,
 }}));
 
-// Store EXACT interior wall segments so doors never float in open floor
-const wallSegs = [];
-const ptIn = t * 0.72;
-
-normRooms.forEach((r, idx) => {{
-  const rw = Math.max(0.4, (r.x2 - r.x1) * (L - 2 * t));
-  const rd = Math.max(0.4, (r.y2 - r.y1) * (B - 2 * t));
-  const cx = -(L - 2 * t) / 2 + ((r.x1 + r.x2) / 2) * (L - 2 * t);
-  const cz = -(B - 2 * t) / 2 + ((r.y1 + r.y2) / 2) * (B - 2 * t);
-  box(rw, 0.06, rd, new THREE.MeshStandardMaterial({{ color: roomColors[idx % roomColors.length], roughness: 0.7 }}), cx, pl_h + 0.03, cz);
-  labelSprite(r.name || 'ROOM', cx, pl_h + 1.0, cz);
-  if (r.x2 < 0.95) {{
-    const wx = toX(r.x2);
-    const z1 = -(B - 2 * t) / 2 + r.y1 * (B - 2 * t);
-    const z2 = -(B - 2 * t) / 2 + r.y2 * (B - 2 * t);
-    box(ptIn, h, rd, mWallIn, wx, wy, cz);
-    wallSegs.push({{ type: 'v', pos: wx, a: Math.min(z1, z2), b: Math.max(z1, z2) }});
-  }}
-  if (r.y2 < 0.95) {{
-    const wz = toZ(r.y2);
-    const x1 = -(L - 2 * t) / 2 + r.x1 * (L - 2 * t);
-    const x2 = -(L - 2 * t) / 2 + r.x2 * (L - 2 * t);
-    box(rw, h, ptIn, mWallIn, cx, wy, wz);
-    wallSegs.push({{ type: 'h', pos: wz, a: Math.min(x1, x2), b: Math.max(x1, x2) }});
-  }}
+// Snap room boundaries within 0.09 to eliminate narrow sliver gaps between adjacent rooms
+function clusterSnap(vals, tol=0.09) {{
+  const sorted = [...vals].sort((a, b) => a - b);
+  const clusters = [];
+  sorted.forEach((v) => {{
+    const last = clusters[clusters.length - 1];
+    if (last && Math.abs(v - last.avg) <= tol) {{
+      last.items.push(v);
+      last.avg = last.items.reduce((s, x) => s + x, 0) / last.items.length;
+    }} else {{
+      clusters.push({{ items: [v], avg: v }});
+    }}
+  }});
+  return (v) => {{
+    if (v < 0.06) return 0;
+    if (v > 0.94) return 1;
+    let best = v, d = 9;
+    clusters.forEach(c => {{ const dd = Math.abs(c.avg - v); if (dd < d) {{ d = dd; best = c.avg; }} }});
+    return best;
+  }};
+}}
+const snapX = clusterSnap(normRooms.flatMap(r => [r.x1, r.x2]));
+const snapY = clusterSnap(normRooms.flatMap(r => [r.y1, r.y2]));
+normRooms.forEach((r) => {{
+  r.x1 = snapX(r.x1); r.x2 = snapX(r.x2);
+  r.y1 = snapY(r.y1); r.y2 = snapY(r.y2);
 }});
 
-// Interior doors: snap strictly onto the CLOSEST ACTUAL wall segment (mathematically impossible to float!)
+// Store exact interior wall segments (deduplicated)
+const wallSegs = [];
+const ptIn = t * 0.72;
+const inL = L - 2 * t, inB = B - 2 * t;
+function addWallSeg(type, pos, a, b) {{
+  const sA = Math.min(a, b), sB = Math.max(a, b);
+  if (sB - sA < 0.35) return;
+  if (wallSegs.some(s => s.type === type && Math.abs(s.pos - pos) < 0.28 && Math.min(s.b, sB) - Math.max(s.a, sA) > 0.25)) return;
+  wallSegs.push({{ type, pos, a: sA, b: sB }});
+  if (type === 'v') box(ptIn, h, sB - sA, mWallIn, pos, wy, (sA + sB) / 2);
+  else box(sB - sA, h, ptIn, mWallIn, (sA + sB) / 2, wy, pos);
+}}
+
+normRooms.forEach((r, idx) => {{
+  const x1 = -inL / 2 + r.x1 * inL, x2 = -inL / 2 + r.x2 * inL;
+  const z1 = -inB / 2 + r.y1 * inB, z2 = -inB / 2 + r.y2 * inB;
+  const rw = Math.max(0.4, x2 - x1), rd = Math.max(0.4, z2 - z1);
+  box(rw, 0.06, rd, new THREE.MeshStandardMaterial({{ color: roomColors[idx % roomColors.length], roughness: 0.7 }}), (x1 + x2) / 2, pl_h + 0.03, (z1 + z2) / 2);
+  labelSprite(r.name || 'ROOM', (x1 + x2) / 2, pl_h + 1.0, (z1 + z2) / 2);
+  if (r.x1 > 0.04) addWallSeg('v', x1, z1, z2);
+  if (r.x2 < 0.96) addWallSeg('v', x2, z1, z2);
+  if (r.y1 > 0.04) addWallSeg('h', z1, x1, x2);
+  if (r.y2 < 0.96) addWallSeg('h', z2, x1, x2);
+}});
+
+// Interior doors: snap flush onto closest wall segment & remove duplicate side-by-side doors
 const placedDoors = [];
 (layout.int_doors || []).forEach((id) => {{
   if (!wallSegs.length) return;
@@ -261,26 +286,21 @@ const placedDoors = [];
   const mz = toZ(((id.y1 + id.y2) / 2 - minY) / spanY);
   let best = null, bestDist = 1e9, bx = mx, bz = mz;
   wallSegs.forEach((s) => {{
-    let cx = mx, cz = mz;
     const pad = Math.min(dw * 0.5 + 0.12, (s.b - s.a) * 0.45);
-    if (s.type === 'v') {{
-      cx = s.pos;
-      cz = Math.max(s.a + pad, Math.min(s.b - pad, mz));
-    }} else {{
-      cz = s.pos;
-      cx = Math.max(s.a + pad, Math.min(s.b - pad, mx));
-    }}
+    const cx = s.type === 'v' ? s.pos : Math.max(s.a + pad, Math.min(s.b - pad, mx));
+    const cz = s.type === 'h' ? s.pos : Math.max(s.a + pad, Math.min(s.b - pad, mz));
     const dist = Math.hypot(cx - mx, cz - mz);
     if (dist < bestDist) {{ bestDist = dist; best = s; bx = cx; bz = cz; }}
   }});
   if (!best || bestDist > 1.8) return;
-  if (placedDoors.some(p => Math.hypot(p.x - bx, p.z - bz) < dw * 0.95)) return;
+  if (placedDoors.some(p => Math.hypot(p.x - bx, p.z - bz) < dw * 1.45)) return;
   placedDoors.push({{ x: bx, z: bz }});
   if (best.type === 'h') box(dw, dh, ptIn + 0.08, mDoor, bx, pl_h + dh / 2, bz);
   else box(ptIn + 0.08, dh, dw, mDoor, bx, pl_h + dh / 2, bz);
 }});
 
 // Exterior doors + steps (flush on outer walls)
+const extItems = [];
 (layout.ext_doors || []).forEach((ed) => {{
   const pos = Math.max(0.12, Math.min(0.88, ed.pos));
   const g = new THREE.Group();
@@ -289,6 +309,7 @@ const placedDoors = [];
   else if (ed.wall === 'back') {{ x = toX(pos); z = -B / 2 + t / 2; rot = Math.PI; sx = x; sz = -B / 2; }}
   else if (ed.wall === 'left') {{ x = -L / 2 + t / 2; z = toZ(pos); rot = -Math.PI / 2; sx = -L / 2; sz = z; }}
   else {{ x = L / 2 - t / 2; z = toZ(pos); rot = Math.PI / 2; sx = L / 2; sz = z; }}
+  extItems.push({{ wall: ed.wall, x, z, half: dw * 0.5 }});
   g.position.set(x, pl_h, z); g.rotation.y = rot;
   const f = new THREE.Mesh(new THREE.BoxGeometry(dw + 0.14, dh + 0.08, t + 0.05), mFrame); f.position.y = dh / 2; g.add(f);
   const p = new THREE.Mesh(new THREE.BoxGeometry(dw, dh, t + 0.08), mDoor); p.position.y = dh / 2; g.add(p);
@@ -302,15 +323,17 @@ const placedDoors = [];
   }}
 }});
 
-// Windows (flush on outer walls)
+// Windows (flush on outer walls, never overlapping exterior doors)
 (layout.windows || []).forEach((w) => {{
   const pos = Math.max(0.12, Math.min(0.88, w.pos));
-  const g = new THREE.Group();
   let x = 0, z = 0, rot = 0;
   if (w.wall === 'front') {{ x = toX(pos); z = B / 2 - t / 2; rot = 0; }}
   else if (w.wall === 'back') {{ x = toX(pos); z = -B / 2 + t / 2; rot = 0; }}
   else if (w.wall === 'left') {{ x = -L / 2 + t / 2; z = toZ(pos); rot = Math.PI / 2; }}
   else {{ x = L / 2 - t / 2; z = toZ(pos); rot = Math.PI / 2; }}
+  if (extItems.some(it => it.wall === w.wall && Math.hypot(it.x - x, it.z - z) < it.half + ww * 0.5 + 0.2)) return;
+  extItems.push({{ wall: w.wall, x, z, half: ww * 0.5 }});
+  const g = new THREE.Group();
   g.position.set(x, pl_h + 0.9 + wh / 2, z); g.rotation.y = rot;
   g.add(new THREE.Mesh(new THREE.BoxGeometry(ww + 0.12, wh + 0.12, t + 0.05), mFrame));
   g.add(new THREE.Mesh(new THREE.BoxGeometry(ww, wh, t + 0.08), mGlass));
