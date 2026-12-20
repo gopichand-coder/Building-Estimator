@@ -7,47 +7,57 @@ from PIL import Image
 
 
 def extract_3d_layout(api_key, plan_bytes, bldg_L=7.4, bldg_B=10.5):
-    """Uses Gemini to trace exact walls, open porches/balconies, rooms, doors, and windows."""
+    """Uses Gemini to trace exact walls, open porches/balconies/patios, rooms, main/interior doors, and windows."""
     from google import genai
     from google.genai import types
 
     img = Image.open(io.BytesIO(plan_bytes)).convert("RGB")
-    prompt = """Trace this architectural floor plan into EXACT 3D geometry JSON.
-Return ONLY valid JSON with this structure:
+    prompt = """Carefully scan this 2D architectural floor plan from TOP-LEFT to BOTTOM-RIGHT and trace it into EXACT 3D geometry JSON.
+Return ONLY a valid JSON object:
 {
   "total_L": 15.0,
   "total_B": 10.9,
-  "walls": [
-    {"x1": 0.0, "y1": 0.0, "x2": 0.46, "y2": 0.0, "ext": true},
-    {"x1": 0.46, "y1": 0.0, "x2": 0.46, "y2": 0.22, "ext": true},
-    {"x1": 0.16, "y1": 0.0, "x2": 0.16, "y2": 0.31, "ext": false}
-  ],
   "rooms": [
-    {"name": "Walk-in Closet", "x1": 0.0, "y1": 0.0, "x2": 0.16, "y2": 0.31, "outdoor": false},
-    {"name": "Front Porch", "x1": 0.46, "y1": 0.0, "x2": 0.65, "y2": 0.22, "outdoor": true},
-    {"name": "Balcony", "x1": 0.0, "y1": 0.72, "x2": 0.31, "y2": 1.0, "outdoor": true}
+    {"name": "Walk-in Closet", "x1": 0.0, "y1": 0.0, "x2": 0.15, "y2": 0.31, "outdoor": false},
+    {"name": "Front Porch", "x1": 0.45, "y1": 0.0, "x2": 0.66, "y2": 0.21, "outdoor": true},
+    {"name": "Balcony", "x1": 0.0, "y1": 0.72, "x2": 0.31, "y2": 1.0, "outdoor": true},
+    {"name": "Patio", "x1": 0.65, "y1": 0.72, "x2": 1.0, "y2": 1.0, "outdoor": true}
+  ],
+  "walls": [
+    {"x1": 0.0, "y1": 0.0, "x2": 0.45, "y2": 0.0, "ext": true},
+    {"x1": 0.45, "y1": 0.0, "x2": 0.45, "y2": 0.21, "ext": true}
   ],
   "doors": [
-    {"x1": 0.48, "y1": 0.22, "x2": 0.54, "y2": 0.22, "ext": true},
-    {"x1": 0.08, "y1": 0.31, "x2": 0.14, "y2": 0.31, "ext": false}
+    {"x1": 0.46, "y1": 0.21, "x2": 0.53, "y2": 0.21, "ext": true, "main": true},
+    {"x1": 0.06, "y1": 0.31, "x2": 0.13, "y2": 0.31, "ext": false, "main": false}
   ],
   "windows": [
-    {"x1": 0.06, "y1": 0.0, "x2": 0.14, "y2": 0.0}
+    {"x1": 0.05, "y1": 0.0, "x2": 0.13, "y2": 0.0}
   ]
 }
 
-CRITICAL RULES:
-1. DO NOT ROTATE: x=0.0 is LEFT, x=1.0 is RIGHT, y=0.0 is TOP, y=1.0 is BOTTOM.
-2. total_L (left-to-right) and total_B (top-to-bottom) MUST be exact outer dimensions in meters (1 ft = 0.3048 m).
-3. WALLS ARE CRITICAL — TRACE ONLY REAL SOLID WALLS DRAWN IN THE PLAN:
-   - Use "ext": true for thick outer/perimeter walls, "ext": false for thinner interior partition walls.
-   - If the building has recessed Front Porch, Balcony, or outdoor Patio/Deck, trace the stepped outer walls AROUND the indoor area — do NOT enclose open porches/balconies/patios with outer walls!
-   - Do NOT put walls across open-concept spaces (e.g., open Hallway/Entry/Dining/Sitting/Kitchen) where no wall line is drawn.
-   - Keep walls strictly horizontal (y1==y2) or vertical (x1==x2) to match the plan cleanly.
-4. ROOMS: List every labeled space (set "outdoor": true for Balcony, Front Porch, Patio, Deck, Terrace, Veranda).
-5. DOORS: Trace every door opening (swing arc or "D" mark) with its exact (x1,y1)-(x2,y2) segment lying directly ON its wall. Set "ext": true only for exterior entry/balcony/patio doors.
-6. WINDOWS: Trace every window (double lines or "W" mark) with its exact (x1,y1)-(x2,y2) segment lying directly ON its outer wall, never overlapping a door.
-7. Return ONLY the raw JSON object, no markdown or commentary."""
+STRICT ACCURACY RULES:
+1. EXACT ORIENTATION (NEVER ROTATE):
+   - x=0.0 is LEFT edge, x=1.0 is RIGHT edge.
+   - y=0.0 is TOP edge, y=1.0 is BOTTOM edge.
+2. EXACT OUTER DIMENSIONS in meters:
+   - total_L = total width left-to-right (convert feet/inches: 1 ft = 0.3048 m).
+   - total_B = total depth top-to-bottom.
+3. ROOMS:
+   - Include EVERY room AND every outdoor zone (even unlabeled patios/decks with outdoor furniture).
+   - Set "outdoor": true for Front Porch, Balcony, Patio, Deck, Terrace, Veranda.
+   - Adjacent indoor rooms must touch cleanly (no empty gaps between Hallway, Entry, Dining, Sitting).
+4. WALLS (TRACE ONLY ACTUAL SOLID BLACK/THICK WALL LINES):
+   - "ext": true for exterior perimeter walls, "ext": false for interior partition walls.
+   - NEVER draw walls enclosing the outside edges of Front Porch, Balcony, or Patio! Trace the stepped walls along the INDOOR boundary instead.
+   - NEVER draw walls across open-concept spaces (e.g., open Hallway/Entry/Dining/Sitting/Kitchen) where no wall line exists.
+   - Keep walls strictly horizontal (y1==y2) or vertical (x1==x2).
+5. DOORS:
+   - Trace EVERY single door arc or "D" mark on the plan, lying directly ON its wall segment.
+   - Set "main": true on the main entrance door (e.g., Front Porch to Entry, or main front door).
+   - Set "ext": true on all exterior doors (main door, balcony door, patio door, porch-to-storage door).
+6. WINDOWS:
+   - Trace EVERY window opening on exterior walls only, never overlapping any door."""
 
     client = genai.Client(api_key=api_key)
     last_err = None
@@ -56,7 +66,10 @@ CRITICAL RULES:
             resp = client.models.generate_content(
                 model=model_name,
                 contents=[prompt, img],
-                config=types.GenerateContentConfig(temperature=0.0),
+                config=types.GenerateContentConfig(
+                    temperature=0.0,
+                    response_mime_type="application/json",
+                ),
             )
             txt = (resp.text or "").strip()
             m = re.search(r"\{.*\}", txt, re.S)
@@ -69,7 +82,7 @@ CRITICAL RULES:
 
 
 def render_3d_building(d, layout=None, height=480):
-    """Renders an interactive Three.js 3D house from traced wall segments, rooms, doors, and windows."""
+    """Renders an interactive Three.js 3D house from traced wall segments, open decks, main/interior doors, and windows."""
     if not layout or (not layout.get("walls") and not layout.get("rooms")):
         st.info("Tap **✨ Generate 3D from Uploaded Plan (AI)** above to build the 3D model for your uploaded plan.")
         return
@@ -84,8 +97,6 @@ def render_3d_building(d, layout=None, height=480):
         "pl_h": max(0.30, float(d.get("plinth_h") or 0.60)),
         "h": max(2.40, float(d.get("super_h") or 3.00)),
         "sd": max(0.10, float(d.get("slab_d") or 0.12)),
-        "pt": max(0.10, float(d.get("parapet_t") or 0.15)),
-        "ph": max(0.0, float(d.get("parapet_h") or 0.60)),
         "dw": max(0.8, min(1.05, float(d.get("door_w") or 1.0))),
         "dh": max(1.8, float(d.get("door_h") or 2.1)),
         "ww": max(0.8, float(d.get("win_w") or 1.2)),
@@ -135,7 +146,7 @@ import * as THREE from 'three';
 import {{ OrbitControls }} from 'three/addons/controls/OrbitControls.js';
 
 const cfg = {json.dumps(cfg)};
-const {{ L, B, t, pl_h, h, sd, pt, ph, dw, dh, ww, wh, layout }} = cfg;
+const {{ L, B, t, pl_h, h, sd, dw, dh, ww, wh, layout }} = cfg;
 const container = document.getElementById('c');
 const scene = new THREE.Scene();
 scene.background = new THREE.Color('#132540');
@@ -157,21 +168,25 @@ sun.position.set(12, 22, 16);
 scene.add(sun);
 
 const ground = new THREE.Mesh(
-  new THREE.PlaneGeometry(70, 70),
+  new THREE.PlaneGeometry(75, 75),
   new THREE.MeshStandardMaterial({{ color: '#1b2d45', roughness: 0.95 }})
 );
 ground.rotation.x = -Math.PI / 2;
 scene.add(ground);
-scene.add(new THREE.GridHelper(36, 36, '#2d4a73', '#223859'));
+scene.add(new THREE.GridHelper(38, 38, '#2d4a73', '#223859'));
 
 const mPlinth = new THREE.MeshStandardMaterial({{ color: '#6b7683', roughness: 0.85 }});
-const mDeck   = new THREE.MeshStandardMaterial({{ color: '#a89a88', roughness: 0.85 }});
+const mSubFlr = new THREE.MeshStandardMaterial({{ color: '#d4cec3', roughness: 0.85 }});
+const mDeck   = new THREE.MeshStandardMaterial({{ color: '#b5a38e', roughness: 0.85 }});
+const mRail   = new THREE.MeshStandardMaterial({{ color: '#455a75', roughness: 0.5 }});
 const mWall   = new THREE.MeshStandardMaterial({{ color: '#f5f0e6', roughness: 0.7 }});
 const mWallIn = new THREE.MeshStandardMaterial({{ color: '#e5dfd3', roughness: 0.75 }});
 const mSlab   = new THREE.MeshStandardMaterial({{ color: '#9aa5b1', roughness: 0.75 }});
 const mGlass  = new THREE.MeshStandardMaterial({{ color: '#58b4ff', metalness: 0.3, roughness: 0.15, transparent: true, opacity: 0.85 }});
 const mFrame  = new THREE.MeshStandardMaterial({{ color: '#2b3645', roughness: 0.5 }});
 const mDoor   = new THREE.MeshStandardMaterial({{ color: '#8a5229', roughness: 0.6 }});
+const mMainDr = new THREE.MeshStandardMaterial({{ color: '#5c2e14', roughness: 0.5 }});
+const mGold   = new THREE.MeshStandardMaterial({{ color: '#f5b942', metalness: 0.7, roughness: 0.25 }});
 const roomColors = ['#e0c9a6', '#c5d8e8', '#d7e3c8', '#e5d4c0', '#d8cbe0', '#cde0da'];
 
 const house = new THREE.Group();
@@ -184,13 +199,13 @@ function box(w, ht, d, mat, x, y, z, target=house) {{
   return mesh;
 }}
 
-function labelSprite(text, x, y, z) {{
+function labelSprite(text, x, y, z, bg='rgba(11,44,107,0.88)', border='#ff9f4a', scale=2.0) {{
   const cvs = document.createElement('canvas');
   cvs.width = 280; cvs.height = 64;
   const ctx = cvs.getContext('2d');
-  ctx.fillStyle = 'rgba(11,44,107,0.88)';
+  ctx.fillStyle = bg;
   ctx.fillRect(8, 8, 264, 48);
-  ctx.strokeStyle = '#ff9f4a';
+  ctx.strokeStyle = border;
   ctx.lineWidth = 3;
   ctx.strokeRect(8, 8, 264, 48);
   ctx.fillStyle = '#ffffff';
@@ -201,12 +216,11 @@ function labelSprite(text, x, y, z) {{
   const mat = new THREE.SpriteMaterial({{ map: new THREE.CanvasTexture(cvs), depthTest: false }});
   const sp = new THREE.Sprite(mat);
   sp.position.set(x, y, z);
-  sp.scale.set(2.1, 0.48, 1);
+  sp.scale.set(scale, scale * 0.24, 1);
   sp.renderOrder = 99;
   house.add(sp);
 }}
 
-// Compute overall normalized bounding box across all rooms & walls
 const rawRooms = layout.rooms || [];
 const rawWalls = layout.walls || [];
 let minX = 1, maxX = 0, minY = 1, maxY = 0;
@@ -231,7 +245,11 @@ const roofGroup = new THREE.Group();
 roofGroup.visible = false;
 scene.add(roofGroup);
 
-// Draw floors & plinth per room (outdoor porches/balconies get open deck pad, no roof!)
+// Continuous base plinth + subfloor so there are NEVER dark holes between rooms
+box(L + 0.12, pl_h * 0.85, B + 0.12, mPlinth, 0, pl_h * 0.425, 0);
+box(L - 0.1, 0.04, B - 0.1, mSubFlr, 0, pl_h * 0.85 + 0.02, 0);
+
+const outdoorRects = [];
 rawRooms.forEach((r, idx) => {{
   const x1 = toX(Math.min(r.x1, r.x2)), x2 = toX(Math.max(r.x1, r.x2));
   const z1 = toZ(Math.min(r.y1, r.y2)), z2 = toZ(Math.max(r.y1, r.y2));
@@ -239,23 +257,39 @@ rawRooms.forEach((r, idx) => {{
   const cx = (x1 + x2) / 2, cz = (z1 + z2) / 2;
   const isOut = !!r.outdoor || /porch|balcony|patio|deck|terrace|veranda/i.test(r.name || '');
   if (isOut) {{
-    box(rw, pl_h * 0.72, rd, mDeck, cx, pl_h * 0.36, cz);
-    labelSprite(r.name || 'OUTDOOR', cx, pl_h + 0.75, cz);
+    outdoorRects.push({{ x1, x2, z1, z2 }});
+    box(rw, pl_h * 0.92, rd, mDeck, cx, pl_h * 0.46, cz);
+    labelSprite(r.name || 'OUTDOOR', cx, pl_h + 0.7, cz, 'rgba(30,65,55,0.88)', '#a8e6cf', 1.85);
   }} else {{
-    box(rw + 0.08, pl_h, rd + 0.08, mPlinth, cx, pl_h / 2, cz);
+    box(rw + 0.06, pl_h, rd + 0.06, mPlinth, cx, pl_h / 2, cz);
     box(rw, 0.06, rd, new THREE.MeshStandardMaterial({{ color: roomColors[idx % roomColors.length], roughness: 0.7 }}), cx, pl_h + 0.03, cz);
     labelSprite(r.name || 'ROOM', cx, pl_h + 1.0, cz);
     box(rw + 0.1, sd, rd + 0.1, mSlab, cx, pl_h + h + sd / 2, cz, roofGroup);
   }}
 }});
 
-// Draw ONLY the real walls traced from the plan
+// Check if a wall segment lies on the outer perimeter bordering an outdoor Porch/Balcony/Patio
+function isOutdoorPerimeterWall(x1, z1, x2, z2) {{
+  const mx = (x1 + x2) / 2, mz = (z1 + z2) / 2;
+  const onOuter = Math.abs(Math.abs(mx) - L / 2) < 0.35 || Math.abs(Math.abs(mz) - B / 2) < 0.35;
+  if (!onOuter) return false;
+  return outdoorRects.some(o => mx >= o.x1 - 0.3 && mx <= o.x2 + 0.3 && mz >= o.z1 - 0.3 && mz <= o.z2 + 0.3);
+}}
+
+// Draw ONLY real walls (convert accidental outer walls on Balcony/Porch/Patio into sleek low railings!)
 const wallSegs = [];
 rawWalls.forEach((w) => {{
   const x1 = toX(w.x1), z1 = toZ(w.y1), x2 = toX(w.x2), z2 = toZ(w.y2);
   const len = Math.hypot(x2 - x1, z2 - z1);
   if (len < 0.25) return;
   const ang = Math.atan2(z2 - z1, x2 - x1);
+  if (isOutdoorPerimeterWall(x1, z1, x2, z2)) {{
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(len, 0.12, 0.08), mRail);
+    rail.position.set((x1 + x2) / 2, pl_h + 0.85, (z1 + z2) / 2);
+    rail.rotation.y = -ang;
+    house.add(rail);
+    return;
+  }}
   const thk = w.ext ? t : ptIn;
   const mat = w.ext ? mWall : mWallIn;
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(len + thk * 0.5, h, thk), mat);
@@ -265,7 +299,6 @@ rawWalls.forEach((w) => {{
   wallSegs.push({{ x1, z1, x2, z2, len, ang, thk, ext: !!w.ext }});
 }});
 
-// Helper: project a point onto the closest real wall segment
 function snapToWall(mx, mz, preferExt=false) {{
   let best = null, bestDist = 1e9, bx = mx, bz = mz;
   wallSegs.forEach((s) => {{
@@ -273,7 +306,7 @@ function snapToWall(mx, mz, preferExt=false) {{
     const dx = s.x2 - s.x1, dz = s.z2 - s.z1;
     const l2 = dx * dx + dz * dz;
     if (l2 < 0.01) return;
-    const pad = Math.min(0.45 / s.len, 0.35);
+    const pad = Math.min(0.4 / s.len, 0.32);
     const u = Math.max(pad, Math.min(1 - pad, ((mx - s.x1) * dx + (mz - s.z1) * dz) / l2));
     const px = s.x1 + u * dx, pz = s.z1 + u * dz;
     const dist = Math.hypot(px - mx, pz - mz);
@@ -282,33 +315,40 @@ function snapToWall(mx, mz, preferExt=false) {{
   return {{ seg: best, dist: bestDist, x: bx, z: bz }};
 }}
 
-// Doors snapped cleanly onto their exact wall segment
+// Doors (main entrance gets dark wood, gold handle, steps & label!)
 const placedOpenings = [];
 (layout.doors || []).forEach((dr) => {{
   const mx = toX((dr.x1 + dr.x2) / 2), mz = toZ((dr.y1 + dr.y2) / 2);
   let snap = snapToWall(mx, mz, !!dr.ext);
-  if (!snap.seg || snap.dist > 1.5) snap = snapToWall(mx, mz, false);
-  if (!snap.seg || snap.dist > 1.8) return;
-  if (placedOpenings.some(p => Math.hypot(p.x - snap.x, p.z - snap.z) < dw * 0.85)) return;
+  if (!snap.seg || snap.dist > 1.6) snap = snapToWall(mx, mz, false);
+  if (!snap.seg || snap.dist > 2.0) return;
+  if (placedOpenings.some(p => Math.hypot(p.x - snap.x, p.z - snap.z) < dw * 0.48)) return;
   placedOpenings.push({{ x: snap.x, z: snap.z, half: dw * 0.5 }});
+  const isMain = !!dr.main;
+  const wDoor = isMain ? dw * 1.15 : dw;
   const g = new THREE.Group();
   g.position.set(snap.x, pl_h, snap.z);
   g.rotation.y = -snap.seg.ang;
-  const f = new THREE.Mesh(new THREE.BoxGeometry(dw + 0.12, dh + 0.06, snap.seg.thk + 0.05), mFrame);
+  const f = new THREE.Mesh(new THREE.BoxGeometry(wDoor + 0.14, dh + 0.08, snap.seg.thk + 0.05), mFrame);
   f.position.y = dh / 2; g.add(f);
-  const p = new THREE.Mesh(new THREE.BoxGeometry(dw, dh, snap.seg.thk + 0.08), mDoor);
+  const p = new THREE.Mesh(new THREE.BoxGeometry(wDoor, dh, snap.seg.thk + 0.09), isMain ? mMainDr : mDoor);
   p.position.y = dh / 2; g.add(p);
+  if (isMain) {{
+    const kn = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.22, snap.seg.thk + 0.16), mGold);
+    kn.position.set(wDoor * 0.35, dh * 0.48, 0); g.add(kn);
+    labelSprite('MAIN DOOR', snap.x, pl_h + dh + 0.45, snap.z, 'rgba(180,70,15,0.92)', '#ffd166', 1.65);
+  }}
   house.add(g);
 }});
 
-// Windows snapped cleanly onto outer walls (skipping any overlap with doors or windows)
+// Windows (skip overlaps with doors or other windows)
 (layout.windows || []).forEach((wn) => {{
   const mx = toX((wn.x1 + wn.x2) / 2), mz = toZ((wn.y1 + wn.y2) / 2);
   let snap = snapToWall(mx, mz, true);
   if (!snap.seg || snap.dist > 1.5) snap = snapToWall(mx, mz, false);
   if (!snap.seg || snap.dist > 1.8) return;
   const wLen = Math.max(0.8, Math.min(ww * 1.4, Math.hypot(toX(wn.x2) - toX(wn.x1), toZ(wn.y2) - toZ(wn.y1)) || ww));
-  if (placedOpenings.some(p => Math.hypot(p.x - snap.x, p.z - snap.z) < p.half + wLen * 0.5 + 0.15)) return;
+  if (placedOpenings.some(p => Math.hypot(p.x - snap.x, p.z - snap.z) < p.half + wLen * 0.5 + 0.12)) return;
   placedOpenings.push({{ x: snap.x, z: snap.z, half: wLen * 0.5 }});
   const g = new THREE.Group();
   g.position.set(snap.x, pl_h + 0.9 + wh / 2, snap.z);
@@ -319,8 +359,8 @@ const placedOpenings = [];
 }});
 
 function resetCam() {{
-  const dist = Math.max(L, B) * 1.35 + 3;
-  camera.position.set(0, dist * 0.98, dist * 0.82);
+  const dist = Math.max(L, B) * 1.32 + 3;
+  camera.position.set(0, dist * 1.05, dist * 0.78);
   controls.target.set(0, (pl_h + h) * 0.35, 0);
   controls.update();
 }}
